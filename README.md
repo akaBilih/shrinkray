@@ -48,8 +48,8 @@ Both versions include: GPU acceleration, scheduling, quality controls, batch sel
 
 ### Unraid (Community Applications)
 
-1. Search **"Shrinkray"** in Community Applications, or add manually:
-   - **Repository**: `ghcr.io/jesposito/shrinkray:latest`
+1. Add a container manually (the Community Applications listing installs a different build):
+   - **Repository**: `ghcr.io/akabilih/shrinkray:latest`
    - **WebUI**: `8080`
    - **Volumes**: `/config` → appdata, `/media` → your media library
 2. For GPU acceleration, pass through your GPU device (see [Hardware Acceleration](#hardware-acceleration))
@@ -93,7 +93,7 @@ docker run -d \
   -e PGID=1000 \
   -v /path/to/config:/config \
   -v /path/to/media:/media \
-  ghcr.io/jesposito/shrinkray:latest
+  ghcr.io/akabilih/shrinkray:latest
 ```
 
 ---
@@ -296,7 +296,7 @@ When enabled, failed GPU encodes automatically retry with software encoding.
 ## Building from Source
 
 ```bash
-git clone https://github.com/jesposito/shrinkray.git
+git clone https://github.com/akaBilih/shrinkray.git
 cd shrinkray
 
 go build -o shrinkray ./cmd/shrinkray
