@@ -70,3 +70,28 @@ func TestFinalizeDoesNotOverwriteOtherFiles(t *testing.T) {
 		assertContent(t, bystander, "keep me")
 	}
 }
+
+// Sonarr and Radarr hardlink downloads into the library. Finalizing must leave
+// the torrent client's copy untouched so it can keep seeding. That also means
+// the old data stays on disk until the torrent is removed.
+func TestFinalizeLeavesHardlinkedCopyIntact(t *testing.T) {
+	for _, name := range []string{"video.mkv", "video.mp4"} {
+		for _, replace := range []bool{true, false} {
+			dir := t.TempDir()
+			original := filepath.Join(dir, name)
+			seeding := filepath.Join(dir, "torrent-copy")
+			temp := filepath.Join(dir, "video.shrinkray.tmp.mkv")
+			writeFiles(t, map[string]string{original: "original", temp: "new"})
+			if err := os.Link(original, seeding); err != nil {
+				t.Skipf("hardlinks not supported: %v", err)
+			}
+
+			final, err := FinalizeTranscode(original, temp, replace)
+			if err != nil {
+				t.Fatalf("%s replace=%v: %v", name, replace, err)
+			}
+			assertContent(t, final, "new")
+			assertContent(t, seeding, "original")
+		}
+	}
+}
