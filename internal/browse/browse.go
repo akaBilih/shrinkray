@@ -32,6 +32,7 @@ type Entry struct {
 // BrowseResult contains the result of browsing a directory
 type BrowseResult struct {
 	Path       string   `json:"path"`
+	Root       string   `json:"root"` // Media root, so the UI can show relative paths
 	Parent     string   `json:"parent,omitempty"`
 	Entries    []*Entry `json:"entries"`
 	VideoCount int      `json:"video_count"` // Total video files in this directory and subdirs
@@ -109,6 +110,7 @@ func (b *Browser) Browse(ctx context.Context, path string) (*BrowseResult, error
 
 	result := &BrowseResult{
 		Path:    cleanPath,
+		Root:    mediaRoot,
 		Entries: make([]*Entry, 0, len(entries)),
 	}
 

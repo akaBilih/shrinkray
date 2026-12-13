@@ -4286,11 +4286,11 @@
                     : '';
                 const isSelected = selectedPaths.has(entry.path);
                 const dblClickHandler = entry.is_dir ? ' ondblclick="handleFolderDoubleClick(this, event)"' : '';
-                return `<li class="file-item${isSelected ? ' selected' : ''}" data-path="${entry.path}" data-is-dir="${entry.is_dir}" onclick="handleFileClick(this, event)"${dblClickHandler}>
-                    ${isSelectable ? `<input type="checkbox" class="file-checkbox" onclick="handleCheckbox(this, event)" data-path="${entry.path}"${isSelected ? ' checked' : ''}>` : '<div style="width: 18px"></div>'}
+                return `<li class="file-item${isSelected ? ' selected' : ''}" data-path="${escapeHtml(entry.path)}" data-is-dir="${entry.is_dir}" onclick="handleFileClick(this, event)"${dblClickHandler}>
+                    ${isSelectable ? `<input type="checkbox" class="file-checkbox" onclick="handleCheckbox(this, event)" data-path="${escapeHtml(entry.path)}"${isSelected ? ' checked' : ''}>` : '<div style="width: 18px"></div>'}
                     <div class="file-icon ${iconClass}">${icon}</div>
                     <div class="file-info">
-                        <div class="file-name">${entry.name}</div>
+                        <div class="file-name">${escapeHtml(entry.name)}</div>
                         <div class="file-meta">${metaHtml}</div>
                     </div>
                     <div class="file-trailing">
@@ -4303,6 +4303,43 @@
             }).join('');
 
             updateButtons();
+        }
+
+        // Show the path relative to the media folder. Built with DOM calls so folder
+        // names are never parsed as HTML or JavaScript.
+        function renderBreadcrumb(path, root = '') {
+            const base = root.replace(/\/+$/, '');
+            const parts = path.slice(base.length).split('/').filter(Boolean);
+            const breadcrumb = document.getElementById('breadcrumb');
+
+            const link = (label, target) => {
+                const a = document.createElement('a');
+                a.href = '#';
+                a.textContent = label;
+                a.addEventListener('click', event => {
+                    event.preventDefault();
+                    browse(target);
+                });
+                return a;
+            };
+            const span = (className, text) => {
+                const el = document.createElement('span');
+                el.className = className;
+                el.textContent = text;
+                return el;
+            };
+
+            const nodes = [link('Home', '')];
+            if (parts.length === 0) {
+                nodes.push(span('breadcrumb-sep', '/'), span('breadcrumb-current', 'Root'));
+            }
+            let current = base;
+            parts.forEach((part, index) => {
+                current += `/${part}`;
+                nodes.push(span('breadcrumb-sep', '/'));
+                nodes.push(index === parts.length - 1 ? span('breadcrumb-current', part) : link(part, current));
+            });
+            breadcrumb.replaceChildren(...nodes);
         }
 
         async function browse(path = '', preserveSelections = false, options = {}) {
@@ -4342,26 +4379,7 @@
                 }
 
                 // Update breadcrumb
-                const breadcrumb = document.getElementById('breadcrumb');
-                const parts = data.path.split('/').filter(Boolean);
-                let crumbs = `<a href="#" onclick="browse(''); return false;">Home</a>`;
-                if (parts.length === 0) {
-                    crumbs += `<span class="breadcrumb-sep">/</span>`;
-                    crumbs += `<span class="breadcrumb-current">Root</span>`;
-                } else {
-                    let cumulativePath = '';
-                    parts.forEach((part, index) => {
-                        cumulativePath += `/${part}`;
-                        const isLast = index === parts.length - 1;
-                        crumbs += `<span class="breadcrumb-sep">/</span>`;
-                        if (isLast) {
-                            crumbs += `<span class="breadcrumb-current">${escapeHtml(part)}</span>`;
-                        } else {
-                            crumbs += `<a href="#" onclick="browse('${cumulativePath}'); return false;">${escapeHtml(part)}</a>`;
-                        }
-                    });
-                }
-                breadcrumb.innerHTML = crumbs;
+                renderBreadcrumb(data.path, data.root);
 
                 fileListEntries = data.entries || [];
                 updateEmptyFolderToggleVisibility();
@@ -4516,6 +4534,27 @@
             }
         }
 
+        // Originals are deleted unless the setting is "keep". Read it fresh, and
+        // ask if it cannot be read.
+        async function confirmOriginalDeletion(paths, entryMap) {
+            try {
+                const resp = await fetch('/api/config');
+                if (resp.ok && (await resp.json()).original_handling === 'keep') return true;
+            } catch (err) {
+                console.error('Config check error:', err);
+            }
+            const folders = paths.filter(path => entryMap.get(path)?.is_dir).length;
+            const files = paths.length - folders;
+            const parts = [];
+            if (files) parts.push(`${files} file${files > 1 ? 's' : ''}`);
+            if (folders) parts.push(`${folders} folder${folders > 1 ? 's' : ''}`);
+            return confirmModalChoice(
+                'Delete originals?',
+                `You are about to transcode ${parts.join(' and ')}. Each original is permanently deleted once its transcode succeeds. To keep them, cancel and change "Original files" in Settings.`,
+                { actionText: 'Transcode and delete' }
+            );
+        }
+
         async function startJobs() {
             if (selectedPaths.size === 0) return;
 
@@ -4548,6 +4587,9 @@
                         excludeProcessed = true;
                     }
                 }
+
+                if (selectedJobPaths.length === 0) return;
+                if (!(await confirmOriginalDeletion(selectedJobPaths, entryMap))) return;
 
                 const resp = await fetch('/api/jobs', {
                     method: 'POST',

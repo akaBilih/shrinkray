@@ -63,6 +63,10 @@ func TestBrowser(t *testing.T) {
 		t.Errorf("expected no parent at root, got %s", result.Parent)
 	}
 
+	if result.Root != tmpDir {
+		t.Errorf("expected root %s, got %s", tmpDir, result.Root)
+	}
+
 	if len(result.Entries) != 1 {
 		t.Errorf("expected 1 entry (TV Shows), got %d", len(result.Entries))
 	}

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- Folder and file names with quotes or markup no longer break the file browser or
+  run as code
+- The breadcrumb starts at the media folder instead of the filesystem root
+
+### Changed
+- Start Transcode asks for confirmation when originals will be deleted
+
 ## [1.2.0] - 2026-12-13
 
 ### Fixed
