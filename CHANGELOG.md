@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.3.2] - 2026-12-14
+
+### Fixed
+- The 1080p and 720p presets skipped larger files that already used the target
+  codec instead of downscaling them
+
 ## [1.3.1] - 2026-12-14
 
 ### Changed

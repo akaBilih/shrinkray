@@ -1325,9 +1325,13 @@ func generateID() string {
 
 // checkSkipReason returns an error message if the file should be skipped, empty string otherwise.
 func checkSkipReason(probe *ffmpeg.ProbeResult, preset *ffmpeg.Preset) string {
-	// For downscale presets, check if file already meets resolution target
-	if preset.MaxHeight > 0 && probe.Height <= preset.MaxHeight {
-		return fmt.Sprintf("File is already %dp or smaller", preset.MaxHeight)
+	// Downscale presets only care about resolution: a larger file is worth
+	// transcoding even if it already uses the target codec.
+	if preset.MaxHeight > 0 {
+		if probe.Height <= preset.MaxHeight {
+			return fmt.Sprintf("File is already %dp or smaller", preset.MaxHeight)
+		}
+		return ""
 	}
 
 	// Check if file is already in target codec

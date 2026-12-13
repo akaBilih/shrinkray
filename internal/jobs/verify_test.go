@@ -7,6 +7,20 @@ import (
 	"github.com/gwlsn/shrinkray/internal/ffmpeg"
 )
 
+func TestCheckSkipReasonDownscale(t *testing.T) {
+	downscale := &ffmpeg.Preset{Codec: ffmpeg.CodecHEVC, MaxHeight: 1080}
+	if got := checkSkipReason(&ffmpeg.ProbeResult{IsHEVC: true, Height: 1600}, downscale); got != "" {
+		t.Errorf("HEVC above the target height skipped: %s", got)
+	}
+	if got := checkSkipReason(&ffmpeg.ProbeResult{IsHEVC: true, Height: 800}, downscale); got == "" {
+		t.Error("file already small enough was not skipped")
+	}
+	compress := &ffmpeg.Preset{Codec: ffmpeg.CodecHEVC}
+	if got := checkSkipReason(&ffmpeg.ProbeResult{IsHEVC: true, Height: 1600}, compress); got == "" {
+		t.Error("same codec without downscaling was not skipped")
+	}
+}
+
 func TestCheckOutput(t *testing.T) {
 	cases := []struct {
 		name  string
