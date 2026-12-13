@@ -93,6 +93,7 @@
             display: flex;
             flex-direction: column;
             height: 100vh;
+            height: 100dvh; /* mobile browser bars */
             overflow: hidden;
         }
 
@@ -258,6 +259,7 @@
 
         .main {
             flex: 1;
+            min-height: 0;
             display: flex;
             align-items: flex-start;
             max-width: 1600px;
@@ -326,6 +328,11 @@
 
         body[data-layout="tabs"][data-active-tab="media"] .browser-panel {
             display: flex;
+            flex: 1;
+        }
+
+        body[data-layout="tabs"] .file-list {
+            max-height: none;
         }
 
         body[data-layout="tabs"][data-active-tab="queue"] .queue-panel {
@@ -384,6 +391,9 @@
             display: flex;
             flex-direction: column;
             gap: 16px;
+            /* Take whatever height the header and overview leave */
+            align-self: stretch;
+            min-height: 0;
         }
 
         .panel {
@@ -397,7 +407,7 @@
         .browser-panel > .panel {
             display: flex;
             flex-direction: column;
-            max-height: calc(100vh - 112px);
+            min-height: 0;
         }
 
         .panel-header {
@@ -500,6 +510,12 @@
         .file-list {
             list-style: none;
             overflow-y: auto;
+            min-height: 0;
+        }
+
+        /* Only the list scrolls; the bars around it keep their height */
+        .browser-panel > .panel > :not(.file-list) {
+            flex-shrink: 0;
         }
 
         .file-list-header {
@@ -886,7 +902,8 @@
             display: flex;
             flex-direction: column;
             gap: 16px;
-            max-height: calc(100vh - 112px); /* viewport - header - padding */
+            align-self: stretch;
+            min-height: 0;
         }
 
         .queue-panel-inner {
@@ -1749,6 +1766,26 @@
                 gap: 16px;
             }
 
+            /* Badges and buttons go under the name, so the name stays readable */
+            .file-item {
+                flex-wrap: wrap;
+            }
+
+            .file-info {
+                flex: 1 1 0;
+                min-width: 0;
+            }
+
+            .file-trailing {
+                width: 100%;
+                justify-content: flex-end;
+            }
+
+            /* Leave room for the wrapped action buttons */
+            .file-list {
+                max-height: 40vh;
+            }
+
             .settings-panel {
                 width: 100%;
             }
@@ -1777,6 +1814,25 @@
             .failed-item-actions .btn {
                 flex: 1 1 auto;
                 min-width: 80px;
+            }
+        }
+
+        /* Small or short screens: keep the overview to one thin row */
+        @media (max-width: 1200px), (max-height: 750px) {
+            .glance {
+                display: flex;
+                flex-shrink: 0;
+                overflow-x: auto;
+                padding: 12px 16px 0;
+            }
+
+            .glance-card {
+                flex: 1 0 130px;
+                padding: 6px 10px;
+            }
+
+            .glance-detail {
+                display: none;
             }
         }
 
@@ -4344,8 +4400,7 @@
                     ? `<button class="btn btn-secondary btn-sm file-action-btn" data-path="${escapeHtml(entry.path)}" onclick="handleMarkProcessedClick(event, this)">Mark Processed</button>`
                     : '';
                 const isSelected = selectedPaths.has(entry.path);
-                const dblClickHandler = entry.is_dir ? ' ondblclick="handleFolderDoubleClick(this, event)"' : '';
-                return `<li class="file-item${isSelected ? ' selected' : ''}" data-path="${escapeHtml(entry.path)}" data-is-dir="${entry.is_dir}" onclick="handleFileClick(this, event)"${dblClickHandler}>
+                return `<li class="file-item${isSelected ? ' selected' : ''}" data-path="${escapeHtml(entry.path)}" data-is-dir="${entry.is_dir}" onclick="handleFileClick(this, event)">
                     ${isSelectable ? `<input type="checkbox" class="file-checkbox" onclick="handleCheckbox(this, event)" data-path="${escapeHtml(entry.path)}"${isSelected ? ' checked' : ''}>` : '<div style="width: 18px"></div>'}
                     <div class="file-icon ${iconClass}">${icon}</div>
                     <div class="file-info">
@@ -4483,42 +4538,20 @@
             const isDir = el.dataset.isDir === 'true';
             const checkbox = el.querySelector('.file-checkbox');
 
+            // Folders open on click; only their checkbox selects them
             if (isDir) {
-                // If folder has a checkbox (has videos), single click selects it
-                // Double click navigates into it
-                if (checkbox) {
-                    checkbox.checked = !checkbox.checked;
-                    if (checkbox.checked) {
-                        selectedPaths.add(path);
-                        el.classList.add('selected');
-                    } else {
-                        selectedPaths.delete(path);
-                        el.classList.remove('selected');
-                    }
-                    updateButtons();
+                browse(path);
+            } else if (checkbox) {
+                checkbox.checked = !checkbox.checked;
+                if (checkbox.checked) {
+                    selectedPaths.add(path);
+                    el.classList.add('selected');
                 } else {
-                    // Folder has no videos, navigate into it
-                    browse(path);
+                    selectedPaths.delete(path);
+                    el.classList.remove('selected');
                 }
-            } else {
-                // File: toggle selection
-                if (checkbox) {
-                    checkbox.checked = !checkbox.checked;
-                    if (checkbox.checked) {
-                        selectedPaths.add(path);
-                        el.classList.add('selected');
-                    } else {
-                        selectedPaths.delete(path);
-                        el.classList.remove('selected');
-                    }
-                    updateButtons();
-                }
+                updateButtons();
             }
-        }
-
-        function handleFolderDoubleClick(el, event) {
-            const path = el.dataset.path;
-            browse(path);
         }
 
         function toggleSelectAll(checkbox) {

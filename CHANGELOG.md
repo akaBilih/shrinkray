@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-14
+
+### Changed
+- Clicking a folder opens it; its checkbox selects it
+
+### Fixed
+- With the overview panel showing, a long file list pushed the Start Transcode
+  button off the screen
+- File names are readable on narrow screens
+
 ## [1.3.0] - 2026-12-13
 
 ### Added
