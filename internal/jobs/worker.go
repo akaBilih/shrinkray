@@ -92,6 +92,8 @@ func (p *WorkerPool) Start() {
 	for _, w := range p.workers {
 		w.Start(p.ctx)
 	}
+
+	go sweepLoop(p.ctx, p.queue.Retained(), func() int { return p.cfg.OriginalRetentionDays })
 }
 
 // Stop stops all workers gracefully
@@ -477,6 +479,21 @@ func (w *Worker) processJob(job *Job) {
 		return
 	}
 
+	// Make sure the output is readable and complete before touching the original
+	output, err := w.prober.Probe(jobCtx, tempPath)
+	if err == nil {
+		err = checkOutput(output, duration)
+	}
+	if err != nil {
+		os.Remove(tempPath)
+		if jobCtx.Err() == context.Canceled {
+			w.queue.CancelJob(job.ID)
+			return
+		}
+		w.queue.FailJob(job.ID, fmt.Sprintf("output check failed, original kept: %v", err))
+		return
+	}
+
 	// Finalize the transcode (handle original file)
 	replace := w.cfg.OriginalHandling == "replace"
 	finalPath, err := ffmpeg.FinalizeTranscode(job.InputPath, tempPath, replace)
@@ -485,6 +502,10 @@ func (w *Worker) processJob(job *Job) {
 		os.Remove(tempPath)
 		w.queue.FailJob(job.ID, fmt.Sprintf("failed to finalize: %v", err))
 		return
+	}
+
+	if !replace {
+		w.queue.Retained().Add(job.InputPath+".old", finalPath, time.Now())
 	}
 
 	// Invalidate cache for the output file so browser shows updated metadata

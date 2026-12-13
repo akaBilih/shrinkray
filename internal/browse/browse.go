@@ -32,6 +32,7 @@ type Entry struct {
 // BrowseResult contains the result of browsing a directory
 type BrowseResult struct {
 	Path       string   `json:"path"`
+	Root       string   `json:"root"` // Media root, so the UI can show relative paths
 	Parent     string   `json:"parent,omitempty"`
 	Entries    []*Entry `json:"entries"`
 	VideoCount int      `json:"video_count"` // Total video files in this directory and subdirs
@@ -67,6 +68,13 @@ func normalizeMediaRoot(mediaRoot string) string {
 	return absRoot
 }
 
+// isWithin reports whether path is root or lives under it. Both must be absolute.
+// A plain prefix test would also accept siblings such as /media-private.
+func isWithin(path, root string) bool {
+	rel, err := filepath.Rel(root, path)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
 // MediaRoot returns the current media root path.
 func (b *Browser) MediaRoot() string {
 	b.mediaRootMu.RLock()
@@ -98,7 +106,7 @@ func (b *Browser) Browse(ctx context.Context, path string) (*BrowseResult, error
 	mediaRoot := b.MediaRoot()
 
 	// Ensure path is within media root
-	if !strings.HasPrefix(cleanPath, mediaRoot) {
+	if !isWithin(cleanPath, mediaRoot) {
 		cleanPath = mediaRoot
 	}
 
@@ -109,6 +117,7 @@ func (b *Browser) Browse(ctx context.Context, path string) (*BrowseResult, error
 
 	result := &BrowseResult{
 		Path:    cleanPath,
+		Root:    mediaRoot,
 		Entries: make([]*Entry, 0, len(entries)),
 	}
 
@@ -290,7 +299,7 @@ func (b *Browser) GetVideoFilesWithOptions(ctx context.Context, paths []string, 
 		}
 
 		// Ensure path is within media root
-		if !strings.HasPrefix(cleanPath, b.MediaRoot()) {
+		if !isWithin(cleanPath, b.MediaRoot()) {
 			continue
 		}
 
@@ -374,7 +383,7 @@ func (b *Browser) DiscoverVideoFiles(ctx context.Context, paths []string, opts G
 		}
 
 		// Ensure path is within media root
-		if !strings.HasPrefix(cleanPath, mediaRoot) {
+		if !isWithin(cleanPath, mediaRoot) {
 			log.Printf("[browse] Path %s is outside media root %s, skipping", cleanPath, mediaRoot)
 			continue
 		}

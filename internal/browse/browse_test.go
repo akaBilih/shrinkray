@@ -63,6 +63,10 @@ func TestBrowser(t *testing.T) {
 		t.Errorf("expected no parent at root, got %s", result.Parent)
 	}
 
+	if result.Root != tmpDir {
+		t.Errorf("expected root %s, got %s", tmpDir, result.Root)
+	}
+
 	if len(result.Entries) != 1 {
 		t.Errorf("expected 1 entry (TV Shows), got %d", len(result.Entries))
 	}
@@ -244,11 +248,11 @@ func TestDiscoverMediaFiles(t *testing.T) {
 
 	// Create test files
 	files := map[string]string{
-		filepath.Join(tmpDir, "a.mp4"):   "video",
-		filepath.Join(tmpDir, "b.txt"):   "text",
-		filepath.Join(sub1, "c.mkv"):     "video",
-		filepath.Join(sub2, "d.mp4"):     "video",
-		filepath.Join(hidden, "e.mp4"):   "video in hidden dir",
+		filepath.Join(tmpDir, "a.mp4"): "video",
+		filepath.Join(tmpDir, "b.txt"): "text",
+		filepath.Join(sub1, "c.mkv"):   "video",
+		filepath.Join(sub2, "d.mp4"):   "video",
+		filepath.Join(hidden, "e.mp4"): "video in hidden dir",
 	}
 
 	for path, content := range files {
@@ -438,4 +442,60 @@ func TestGetVideoFilesWithOptions(t *testing.T) {
 // intPtr is a helper to create an int pointer for tests
 func intPtr(i int) *int {
 	return &i
+}
+
+// A sibling folder that merely shares the root's name prefix is outside the root.
+func TestSiblingOfMediaRootIsRejected(t *testing.T) {
+	base := t.TempDir()
+	root := filepath.Join(base, "media")
+	sibling := filepath.Join(base, "media-private")
+	for _, dir := range []string{root, sibling} {
+		if err := os.Mkdir(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	secret := filepath.Join(sibling, "secret.mkv")
+	if err := os.WriteFile(secret, []byte("x"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	browser := NewBrowser(ffmpeg.NewProber("ffprobe"), root)
+	ctx := context.Background()
+
+	result, err := browser.Browse(ctx, sibling)
+	if err != nil {
+		t.Fatalf("Browse failed: %v", err)
+	}
+	if result.Path != root {
+		t.Errorf("Browse: expected redirect to %s, got %s", root, result.Path)
+	}
+
+	files, err := browser.DiscoverVideoFiles(ctx, []string{sibling, secret}, GetVideoFilesOptions{Recursive: true})
+	if err != nil {
+		t.Fatalf("DiscoverVideoFiles failed: %v", err)
+	}
+	if len(files) != 0 {
+		t.Errorf("DiscoverVideoFiles: expected nothing outside the root, got %v", files)
+	}
+}
+
+func TestIsWithin(t *testing.T) {
+	root := filepath.FromSlash("/media")
+	cases := map[string]bool{
+		"/media":          true,
+		"/media/a/b.mkv":  true,
+		"/media/..hidden": true,
+		"/media-private":  false,
+		"/mediabackup/a":  false,
+		"/":               false,
+		"/etc":            false,
+	}
+	for path, want := range cases {
+		if got := isWithin(filepath.FromSlash(path), root); got != want {
+			t.Errorf("isWithin(%q) = %v, want %v", path, got, want)
+		}
+	}
+	if !isWithin(filepath.FromSlash("/anything"), filepath.FromSlash("/")) {
+		t.Error("everything is within the filesystem root")
+	}
 }

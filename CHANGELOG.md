@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-13
+
+### Added
+- The output is checked (readable, same duration) before the original is touched
+- Overview panel: space saved, last activity, failures and kept originals
+- Kept originals can be deleted automatically after a number of days
+- Failures-only notification mode
+- Notifications are sent by the server, even with the page closed, and stay on
+
+### Fixed
+- Folder and file names with quotes or markup no longer break the file browser or
+  run as code
+- The breadcrumb starts at the media folder instead of the filesystem root
+- Security: paths in sibling folders that share the media folder's name prefix
+  (such as `/media-private`) can no longer be browsed or transcoded
+- A failed copy after transcoding no longer loses the original file
+- Transcoding no longer overwrites an existing `.mkv` or `.old` file
+
+### Security
+- Fixed vulnerabilities in `go-jose` that were reachable through OIDC login
+  (GO-2026-4945, GO-2026-6810, GO-2026-6812, GO-2026-6813).
+
+### Changed
+- Start Transcode asks for confirmation when originals will be deleted
+- Building from source now requires Go 1.26 or newer. The Docker image is built
+  with Go 1.26.12, and CI uses Go 1.26.
+- Updated dependencies: `golang.org/x/crypto` 0.46.0 to 0.61.0,
+  `golang.org/x/oauth2` 0.34.0 to 0.38.0, `github.com/coreos/go-oidc/v3` 3.17.0
+  to 3.22.0, `github.com/fsnotify/fsnotify` 1.8.0 to 1.10.1, and the indirect
+  `github.com/go-jose/go-jose/v4` 4.1.3 to 4.1.9 and `golang.org/x/sys` 0.39.0
+  to 0.51.0.
+
+## [1.2.0] - 2026-12-13
+
 ### Fixed
 - VAAPI AV1/HEVC transcode failure with "Impossible to convert between the formats
   supported by the filter 'Parsed_null_0' and the filter 'auto_scale_0'" error.
@@ -28,11 +62,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Added
 - Bit depth detection during file probing (8-bit, 10-bit, 12-bit)
 - VAAPI health check diagnostics for troubleshooting GPU access issues
-- Intel Arc GPU support in Docker image (`intel-media-va-driver-non-free` package)
-- Environment variable `LIBVA_DRIVER_NAME=iHD` set by default for Intel Arc
+- Optional authentication (password login or OIDC) with logout, disabled by default
+- ntfy notifications
+- Optional tabbed layout with activity badges
+- Dark mode and accessibility improvements
+- Processed-file history and indicators, with exclusion from bulk transcodes
+- Manual queue reordering, pause/resume, and Skipped and Failed sections
+- Sorting, filtering, directory history and a video info modal in the file browser
+- Optional software fallback (`allow_software_fallback`, default off)
+- Config file watcher that reloads changes
+- GPU device permissions set up automatically at container startup
+- Playwright end-to-end tests
 
 ### Changed
-- Docker image now includes Intel media driver for Arc GPU support out of the box
+- `LIBVA_DRIVER_NAME` is no longer forced to `iHD`; libva auto-detects the driver,
+  so AMD GPUs are not pushed onto the Intel one
+- Removed `intel-media-va-driver-non-free`; the `linuxserver/ffmpeg` base image
+  already ships the Intel `iHD` driver
+- `docker-compose.dev.yml` now builds the image and requires `/dev/dri`
+- Docker image is built with Go 1.24
+- Better performance with large queues (virtual scrolling, batched progress updates)
 - Improved error messages for VAAPI failures with specific troubleshooting hints
 
 ## [1.1.0] - 2025-12-28
