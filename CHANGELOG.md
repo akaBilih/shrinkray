@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- The output is checked (readable, same duration) before the original is touched
+
 ### Fixed
 - Folder and file names with quotes or markup no longer break the file browser or
   run as code
