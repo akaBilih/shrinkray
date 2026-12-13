@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-13
+
 ### Fixed
 - VAAPI AV1/HEVC transcode failure with "Impossible to convert between the formats
   supported by the filter 'Parsed_null_0' and the filter 'auto_scale_0'" error.
@@ -28,11 +30,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Added
 - Bit depth detection during file probing (8-bit, 10-bit, 12-bit)
 - VAAPI health check diagnostics for troubleshooting GPU access issues
-- Intel Arc GPU support in Docker image (`intel-media-va-driver-non-free` package)
-- Environment variable `LIBVA_DRIVER_NAME=iHD` set by default for Intel Arc
+- Optional authentication (password login or OIDC) with logout, disabled by default
+- ntfy notifications
+- Optional tabbed layout with activity badges
+- Dark mode and accessibility improvements
+- Processed-file history and indicators, with exclusion from bulk transcodes
+- Manual queue reordering, pause/resume, and Skipped and Failed sections
+- Sorting, filtering, directory history and a video info modal in the file browser
+- Optional software fallback (`allow_software_fallback`, default off)
+- Config file watcher that reloads changes
+- GPU device permissions set up automatically at container startup
+- Playwright end-to-end tests
 
 ### Changed
-- Docker image now includes Intel media driver for Arc GPU support out of the box
+- `LIBVA_DRIVER_NAME` is no longer forced to `iHD`; libva auto-detects the driver,
+  so AMD GPUs are not pushed onto the Intel one
+- Removed `intel-media-va-driver-non-free`; the `linuxserver/ffmpeg` base image
+  already ships the Intel `iHD` driver
+- `docker-compose.dev.yml` now builds the image and requires `/dev/dri`
+- Docker image is built with Go 1.24
+- Better performance with large queues (virtual scrolling, batched progress updates)
 - Improved error messages for VAAPI failures with specific troubleshooting hints
 
 ## [1.1.0] - 2025-12-28

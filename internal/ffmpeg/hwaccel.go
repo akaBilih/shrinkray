@@ -528,12 +528,8 @@ func CheckVAAPIHealth(ffmpegPath string) *VAAPIHealthCheck {
 	result.DevicePath = result.RenderDevices[0]
 
 	// Check LIBVA_DRIVER_NAME environment variable
-	driverName := os.Getenv("LIBVA_DRIVER_NAME")
-	if driverName != "" {
-		result.Driver = driverName
-	} else {
-		result.Warnings = append(result.Warnings, "LIBVA_DRIVER_NAME not set - will auto-detect driver")
-	}
+	// Unset is the normal case: libva picks the driver for the GPU.
+	result.Driver = os.Getenv("LIBVA_DRIVER_NAME")
 
 	// Try a VAAPI encode test
 	if ffmpegPath != "" {

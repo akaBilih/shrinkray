@@ -210,8 +210,8 @@ func (e *TranscodeError) DiagnoseVAAPIError() (diagnosis string, suggestions []s
 	if strings.Contains(stderr, "vainitialize failed") ||
 		strings.Contains(stderr, "failed to initialise vaapi") {
 		diagnosis = "VAAPI driver initialization failed"
-		suggestions = append(suggestions, "Install intel-media-driver for Intel Arc GPUs")
-		suggestions = append(suggestions, "Set LIBVA_DRIVER_NAME=iHD for Intel Arc")
+		suggestions = append(suggestions, "Run vainfo to check that a VAAPI driver loads for this GPU")
+		suggestions = append(suggestions, "For Intel Arc, ensure LIBVA_DRIVER_NAME is unset or set to iHD")
 		return
 	}
 

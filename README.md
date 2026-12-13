@@ -125,8 +125,12 @@ Shrinkray automatically detects and uses the best available hardware encoder—n
 | **AMD (VAAPI)** | Polaris+ GPU on Linux | `--device /dev/dri:/dev/dri` |
 | **Apple (VideoToolbox)** | Any Mac (M1/M2/M3 or Intel) | Native (no Docker) |
 
-
 ### Intel/AMD VAAPI
+
+Pass the GPU through with `--device /dev/dri:/dev/dri`. The container adds its user to the device's group at startup, and libva picks the driver automatically.
+
+**Intel Arc** (A380, A770, B580, etc.) uses the `iHD` driver, which is included in the base image. If auto-detection picks another driver, set `-e LIBVA_DRIVER_NAME=iHD`.
+
 Verify GPU access:
 ```bash
 docker exec -it shrinkray vainfo
@@ -150,6 +154,8 @@ AV1 hardware encoding requires newer GPUs:
 | Exit code 218 mid-encode | 10-bit/HDR format mismatch | Update to latest version (auto-detects bit depth) |
 | "auto_scale_0" filter error | Missing VAAPI filter chain | Update to latest version (fixed) |
 | "Cannot open DRM render node" | No GPU access | Add `--device /dev/dri:/dev/dri` |
+| "vaInitialize failed" | Wrong or missing driver | Check `vainfo`; on Intel Arc set `LIBVA_DRIVER_NAME=iHD` |
+| "Permission denied" | No access to the render device | Restart the container; if it persists, add `--group-add` with the host's render GID |
 | MPEG4/XVID decode failures | Legacy codec VAAPI issue | Update to latest version (fixed) |
 
 ---
