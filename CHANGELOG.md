@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-13
+
 ### Added
 - The output is checked (readable, same duration) before the original is touched
 - Overview panel: space saved, last activity, failures and kept originals
@@ -23,8 +25,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - A failed copy after transcoding no longer loses the original file
 - Transcoding no longer overwrites an existing `.mkv` or `.old` file
 
+### Security
+- Fixed vulnerabilities in `go-jose` that were reachable through OIDC login
+  (GO-2026-4945, GO-2026-6810, GO-2026-6812, GO-2026-6813).
+
 ### Changed
 - Start Transcode asks for confirmation when originals will be deleted
+- Building from source now requires Go 1.26 or newer. The Docker image is built
+  with Go 1.26.12, and CI uses Go 1.26.
+- Updated dependencies: `golang.org/x/crypto` 0.46.0 to 0.61.0,
+  `golang.org/x/oauth2` 0.34.0 to 0.38.0, `github.com/coreos/go-oidc/v3` 3.17.0
+  to 3.22.0, `github.com/fsnotify/fsnotify` 1.8.0 to 1.10.1, and the indirect
+  `github.com/go-jose/go-jose/v4` 4.1.3 to 4.1.9 and `golang.org/x/sys` 0.39.0
+  to 0.51.0.
 
 ## [1.2.0] - 2026-12-13
 
