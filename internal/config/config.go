@@ -97,6 +97,13 @@ type Config struct {
 	// 0 keeps them forever.
 	OriginalRetentionDays int `yaml:"original_retention_days"`
 
+	// AudioFilter and SubtitleFilter are "keep", "remove" or empty (all tracks),
+	// applied to the comma separated language codes that follow.
+	AudioFilter       string `yaml:"audio_filter"`
+	AudioLanguages    string `yaml:"audio_languages"`
+	SubtitleFilter    string `yaml:"subtitle_filter"`
+	SubtitleLanguages string `yaml:"subtitle_languages"`
+
 	// HideProcessingTmp controls hiding shrinkray.tmp files from the UI
 	HideProcessingTmp bool `yaml:"hide_processing_tmp"`
 

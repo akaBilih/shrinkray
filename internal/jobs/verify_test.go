@@ -21,6 +21,12 @@ func TestCheckSkipReasonDownscale(t *testing.T) {
 	}
 }
 
+func TestCheckOutputAudio(t *testing.T) {
+	if checkOutput(&ffmpeg.ProbeResult{VideoCodec: "hevc"}, 0, true) == nil {
+		t.Error("output that lost all audio was accepted")
+	}
+}
+
 func TestCheckOutput(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -38,7 +44,7 @@ func TestCheckOutput(t *testing.T) {
 		{"unknown source length", "hevc", time.Minute, 0, true},
 	}
 	for _, c := range cases {
-		err := checkOutput(&ffmpeg.ProbeResult{VideoCodec: c.codec, Duration: c.got}, c.want)
+		err := checkOutput(&ffmpeg.ProbeResult{VideoCodec: c.codec, Duration: c.got}, c.want, false)
 		if (err == nil) != c.ok {
 			t.Errorf("%s: err = %v", c.name, err)
 		}

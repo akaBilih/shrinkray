@@ -1836,6 +1836,76 @@
             }
         }
 
+        .queued-title {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-shrink: 0;
+            padding: 10px 12px;
+            font-size: 0.8125rem;
+            font-weight: 600;
+            background: var(--bg-tertiary);
+            border-bottom: 1px solid var(--border);
+        }
+
+        .queued-count {
+            background: var(--accent-light);
+            color: var(--accent);
+            padding: 2px 8px;
+            border-radius: 10px;
+            font-size: 0.75rem;
+        }
+
+        #log-modal .modal {
+            width: min(1000px, 94vw);
+            max-width: none;
+        }
+
+        .log-toolbar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 12px 16px;
+            border-bottom: 1px solid var(--border);
+            font-weight: 600;
+            overflow-wrap: anywhere;
+        }
+
+        .log-text {
+            margin: 0;
+            padding: 12px 16px;
+            height: 65vh;
+            overflow: auto;
+            font-size: 0.75rem;
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+        }
+
+        /* Track filters: the language box sits under its mode */
+        .setting-control:has(input[id$="-languages"]) {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            width: 140px;
+            flex-shrink: 0;
+        }
+
+        .setting-control:has(input[id$="-languages"]) .setting-select {
+            width: 100%;
+            min-width: 0;
+        }
+
+        .stat-item {
+            white-space: nowrap;
+        }
+
+        .queued-tag.encoding-tag,
+        [data-theme="dark"] .queued-tag.encoding-tag {
+            background: var(--accent);
+            color: #fff;
+        }
+
         /* Loading State */
         .loading {
             display: flex;
@@ -2709,6 +2779,7 @@
                 </div>
             </div>
             <div class="header-right">
+                <button class="btn btn-secondary btn-sm" type="button" onclick="openLog()" aria-label="Show server log">Logs</button>
                 <button class="menu-btn" id="theme-toggle" onclick="toggleTheme()" title="Toggle dark mode">
                     <!-- Sun icon (shown in dark mode) -->
                     <svg class="theme-icon-light" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -2873,7 +2944,25 @@
                         </button>
                     </div>
                     <div class="panel-body queue-panel-content" id="queue-panel-content">
-                        <!-- Completed Jobs Section (at top) -->
+                        <!-- Queue List -->
+                        <div class="queued-title">
+                            <span>Queued</span>
+                            <span class="queued-count" id="queued-count">0</span>
+                        </div>
+                        <div class="queue-list" id="queue-list">
+                            <div class="queue-empty">
+                                <div class="queue-empty-icon">
+                                    <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="opacity: 0.3">
+                                        <rect x="3" y="3" width="18" height="18" rx="2"/>
+                                        <path d="M3 9h18"/>
+                                        <path d="M9 21V9"/>
+                                    </svg>
+                                </div>
+                                <div>No jobs in queue</div>
+                                <div style="font-size: 0.8125rem; margin-top: 4px; color: var(--text-tertiary)">Select files and start transcoding</div>
+                            </div>
+                        </div>
+                        <!-- Completed Jobs Section -->
                         <div class="completed-section" id="completed-section" style="display: none;">
                             <div class="completed-header" role="button" tabindex="0" aria-expanded="false" aria-controls="completed-list" onclick="toggleCompletedSection()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleCompletedSection()}">
                                 <div class="completed-title">
@@ -2911,20 +3000,6 @@
                                 </svg>
                             </div>
                             <div class="failed-list" id="failed-list"></div>
-                        </div>
-                        <!-- Queue List -->
-                        <div class="queue-list" id="queue-list">
-                            <div class="queue-empty">
-                                <div class="queue-empty-icon">
-                                    <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="opacity: 0.3">
-                                        <rect x="3" y="3" width="18" height="18" rx="2"/>
-                                        <path d="M3 9h18"/>
-                                        <path d="M9 21V9"/>
-                                    </svg>
-                                </div>
-                                <div>No jobs in queue</div>
-                                <div style="font-size: 0.8125rem; margin-top: 4px; color: var(--text-tertiary)">Select files and start transcoding</div>
-                            </div>
                         </div>
                         <div class="queue-footer">
                             <button class="btn btn-secondary btn-sm" onclick="clearQueue()" style="flex: 1">Clear Queue</button>
@@ -2985,6 +3060,34 @@
                                 <option value="convert">Convert to SRT</option>
                                 <option value="drop">Drop unsupported</option>
                             </select>
+                        </div>
+                    </div>
+                    <div class="setting-item">
+                        <div class="setting-info">
+                            <div class="setting-name">Audio tracks</div>
+                            <div class="setting-desc">By language, e.g. spa, eng. At least one audio track is always kept.</div>
+                        </div>
+                        <div class="setting-control">
+                            <select class="setting-select" id="setting-audio-filter" aria-label="Audio tracks filter" onchange="updateSetting('audio_filter', this.value)">
+                                <option value="">Keep all</option>
+                                <option value="keep">Keep only</option>
+                                <option value="remove">Remove</option>
+                            </select>
+                            <input type="text" class="setting-select" id="setting-audio-languages" aria-label="Audio tracks languages" placeholder="spa, eng" size="10" onchange="updateSetting('audio_languages', this.value)">
+                        </div>
+                    </div>
+                    <div class="setting-item">
+                        <div class="setting-info">
+                            <div class="setting-name">Subtitle tracks</div>
+                            <div class="setting-desc">By language, e.g. spa, eng.</div>
+                        </div>
+                        <div class="setting-control">
+                            <select class="setting-select" id="setting-subtitle-filter" aria-label="Subtitle tracks filter" onchange="updateSetting('subtitle_filter', this.value)">
+                                <option value="">Keep all</option>
+                                <option value="keep">Keep only</option>
+                                <option value="remove">Remove</option>
+                            </select>
+                            <input type="text" class="setting-select" id="setting-subtitle-languages" aria-label="Subtitle tracks languages" placeholder="spa, eng" size="10" onchange="updateSetting('subtitle_languages', this.value)">
                         </div>
                     </div>
                     <div class="setting-item">
@@ -3250,6 +3353,16 @@
             <div class="modal-actions">
                 <button class="btn btn-secondary" id="video-info-close">Close</button>
             </div>
+        </div>
+    </div>
+
+    <div id="log-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="log-modal-title" onclick="if (event.target === this) closeLog()">
+        <div class="modal">
+            <div class="log-toolbar">
+                <span id="log-modal-title">Logs</span>
+                <button class="btn btn-secondary btn-sm" type="button" onclick="closeLog()" aria-label="Close log">Close</button>
+            </div>
+            <pre class="log-text" id="log-text" tabindex="0"></pre>
         </div>
     </div>
 
@@ -4416,6 +4529,7 @@
                 </li>`;
             }).join('');
 
+            markEncoding();
             updateButtons();
         }
 
@@ -4810,6 +4924,51 @@
             trapFocusInModal(modal);
             announceToSR('Choose a preset');
         }
+
+        let logTimer = null;
+
+        // Show the server log, or one job's log, refreshing while it is open.
+        function openLog(jobId) {
+            const url = jobId ? `/api/jobs/${encodeURIComponent(jobId)}/log` : '/api/logs';
+            const job = jobId ? cachedJobs.find(j => j.id === jobId) : null;
+            const view = document.getElementById('log-text');
+            document.getElementById('log-modal-title').textContent = jobId
+                ? `Log: ${job ? job.input_path.split('/').pop() : jobId}`
+                : 'Server log';
+            view.textContent = 'Loading…';
+            document.getElementById('log-modal').classList.add('active');
+
+            let first = true;
+            const load = async () => {
+                try {
+                    const resp = await fetch(url);
+                    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+                    const text = await resp.text();
+                    // Follow the end unless the reader scrolled up.
+                    const atEnd = first || view.scrollHeight - view.scrollTop - view.clientHeight < 40;
+                    view.textContent = text || 'Nothing logged yet.';
+                    if (atEnd) view.scrollTop = view.scrollHeight;
+                    first = false;
+                } catch (error) {
+                    view.textContent = `Could not load the log: ${error.message}`;
+                }
+            };
+            clearInterval(logTimer);
+            load();
+            logTimer = setInterval(load, 2000);
+            view.focus();
+        }
+
+        function closeLog() {
+            clearInterval(logTimer);
+            document.getElementById('log-modal').classList.remove('active');
+        }
+
+        document.addEventListener('keydown', event => {
+            if (event.key === 'Escape' && document.getElementById('log-modal').classList.contains('active')) {
+                closeLog();
+            }
+        });
 
         function closePresetModal(event) {
             if (event && event.currentTarget && event.currentTarget.id === 'preset-modal' && event.target !== event.currentTarget) {
@@ -5625,6 +5784,7 @@
             // pending_probe jobs are shown in the pending count for UI simplicity
             const totalPending = (stats.pending || 0) + (stats.pending_probe || 0);
             document.getElementById('stat-pending').textContent = totalPending;
+            document.getElementById('queued-count').textContent = totalPending;
             document.getElementById('stat-running').textContent = stats.running;
             const saved = Math.max(0, stats.total_saved || 0);
             document.getElementById('stat-saved').textContent = formatBytes(saved);
@@ -5807,6 +5967,7 @@
                         <span class="completed-item-meta">
                             <span class="completed-item-saved">-${savedText}</span>
                             ${elapsed ? `<span class="completed-item-time">${elapsed}</span>` : ''}
+                            <button class="btn btn-secondary btn-xs" onclick="openLog('${job.id}')" aria-label="Show log for this job">Log</button>
                         </span>
                     </div>
                 `;
@@ -5862,6 +6023,7 @@
                         </div>
                         <div class="skipped-item-reason" title="${escapeHtml(reason)}">${escapeHtml(reason)}</div>
                         <div class="skipped-item-actions">
+                            <button class="btn btn-secondary btn-xs" onclick="openLog('${job.id}')" aria-label="Show log for this job">Log</button>
                             <button class="btn btn-secondary btn-xs" onclick="forceRetryJob('${job.id}')" aria-label="Force transcode this skipped file">Force Transcode</button>
                             <button class="btn btn-secondary btn-xs" onclick="showPresetPicker('${job.id}')" aria-label="Try a different preset">Different Preset</button>
                             <button class="btn btn-danger btn-xs" onclick="removeJob('${job.id}')" aria-label="Remove this job">Remove</button>
@@ -5918,6 +6080,7 @@
                         <div class="failed-item-error" title="${escapeHtml(error)}">${escapeHtml(error)}</div>
                         ${renderErrorHelper(job)}
                         <div class="failed-item-actions">
+                            <button class="btn btn-secondary btn-xs" onclick="openLog('${job.id}')" aria-label="Show log for this job">Log</button>
                             <button class="btn btn-secondary btn-xs" onclick="retryJob('${job.id}')" aria-label="Retry this failed job">Retry</button>
                             <button class="btn btn-danger btn-xs" onclick="removeJob('${job.id}')" aria-label="Remove this job">Remove</button>
                         </div>
@@ -5994,6 +6157,31 @@
                 alert('Retry with preset failed: ' + error.message);
             }
         }
+
+        // Tag the file, or the folder holding it, that is being encoded right now.
+        function markEncoding() {
+            const running = virtualScrollEnabled
+                ? getJobsByStatus('running')
+                : cachedJobs.filter(j => j.status === 'running');
+            for (const row of document.querySelectorAll('#file-list .file-item')) {
+                const path = row.dataset.path;
+                const active = running.some(job => row.dataset.isDir === 'true'
+                    ? job.input_path.startsWith(`${path}/`)
+                    : job.input_path === path);
+                let tag = row.querySelector('.encoding-tag');
+                if (!active) {
+                    tag?.remove();
+                    continue;
+                }
+                if (!tag) {
+                    tag = document.createElement('span');
+                    tag.className = 'queued-tag encoding-tag';
+                    tag.textContent = 'Encoding';
+                    row.querySelector('.file-trailing').prepend(tag);
+                }
+            }
+        }
+        setInterval(markEncoding, 1000);
 
         function updateActivePanel() {
             const panel = document.getElementById('active-panel');
@@ -6079,6 +6267,7 @@
                                         <rect x="14" y="4" width="4" height="16"></rect>
                                     </svg>
                                 </button>
+                                <button class="btn btn-secondary btn-sm" onclick="openLog('${safeId}')">Log</button>
                                 <button class="btn btn-secondary btn-sm" onclick="cancelJob('${safeId}')">Cancel</button>
                             </div>
                         </div>
@@ -6113,6 +6302,7 @@
                                 <span class="job-detail">${formatBytes(job.input_size)}</span>
                             </div>
                             <div class="job-actions">
+                                <button class="btn btn-secondary btn-sm" onclick="openLog('${safeId}')">Log</button>
                                 <button class="btn btn-secondary btn-sm" onclick="cancelJob('${safeId}')">Cancel</button>
                             </div>
                         </div>
@@ -6760,6 +6950,10 @@
 
                 document.getElementById('setting-original-handling').value = config.original_handling || 'replace';
                 document.getElementById('setting-original-retention').value = String(config.original_retention_days || 0);
+                for (const kind of ['audio', 'subtitle']) {
+                    document.getElementById(`setting-${kind}-filter`).value = config[`${kind}_filter`] || '';
+                    document.getElementById(`setting-${kind}-languages`).value = config[`${kind}_languages`] || '';
+                }
                 document.getElementById('setting-notify-only-failures').checked = !!config.notify_only_failures;
                 document.getElementById('setting-subtitle-handling').value = config.subtitle_handling || 'convert';
                 document.getElementById('setting-workers').value = config.workers || 1;

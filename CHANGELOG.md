@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-14
+
+### Added
+- Keep or remove audio and subtitle tracks by language (off by default).
+  At least one audio track is always kept
+- Logs view: the server log and one log per job, from the header and each job
+- The file list marks the file or folder being encoded
+- The queue has its own "Queued" section, above completed, skipped and failed
+
+### Changed
+- An output with no audio is rejected when the original had it
+
 ## [1.3.2] - 2026-12-14
 
 ### Fixed
