@@ -224,6 +224,38 @@
             display: none;
         }
 
+        .glance {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+            gap: 12px;
+            max-width: 1600px;
+            width: 100%;
+            margin: 0 auto;
+            padding: 24px 24px 0;
+        }
+
+        .glance[hidden] { display: none; }
+
+        .glance-card {
+            background: var(--bg-secondary);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 12px 16px;
+            min-width: 0;
+        }
+
+        .glance-label, .glance-detail {
+            color: var(--text-secondary);
+            font-size: 0.75rem;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .glance-value { font-size: 1.125rem; font-weight: 600; }
+
+        .glance-card.attention .glance-value { color: var(--error); }
+
         .main {
             flex: 1;
             display: flex;
@@ -2655,6 +2687,8 @@
             </div>
         </header>
 
+        <section class="glance" id="glance" aria-label="Overview" hidden></section>
+
         <main class="main" id="main-content">
             <div class="tab-bar" role="tablist" aria-label="Layout tabs" onkeydown="handleTabKeydown(event)">
                 <button class="tab-button" type="button" id="tab-media" data-tab="media" role="tab" aria-controls="browser-panel" aria-selected="true" onclick="setActiveTab('media')">
@@ -2872,6 +2906,21 @@
                     </div>
                     <div class="setting-item">
                         <div class="setting-info">
+                            <div class="setting-name">Delete kept originals</div>
+                            <div class="setting-desc">Removes the .old files Shrinkray created</div>
+                        </div>
+                        <div class="setting-control">
+                            <select class="setting-select" id="setting-original-retention" aria-label="Delete kept originals" onchange="updateSetting('original_retention_days', parseInt(this.value, 10))">
+                                <option value="0">Never</option>
+                                <option value="1">After 1 day</option>
+                                <option value="7">After 7 days</option>
+                                <option value="14">After 14 days</option>
+                                <option value="30">After 30 days</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="setting-item">
+                        <div class="setting-info">
                             <div class="setting-name">Subtitles</div>
                             <div class="setting-desc">Handle unsupported subtitle codecs</div>
                         </div>
@@ -2985,6 +3034,17 @@
                         </svg>
                     </div>
                     <div class="setting-group-content" id="notification-settings-content">
+                        <div class="setting-item">
+                            <div class="setting-info">
+                                <div class="setting-name">Only when something fails</div>
+                                <div class="setting-desc">Skip notifications for successful batches</div>
+                            </div>
+                            <div class="setting-control">
+                                <label class="setting-checkbox-label">
+                                    <input type="checkbox" id="setting-notify-only-failures" aria-label="Notify only on failures" onchange="updateSetting('notify_only_failures', this.checked)">
+                                </label>
+                            </div>
+                        </div>
                         <div class="setting-item">
                             <div class="setting-info">
                                 <div class="setting-name">Pushover User Key</div>
@@ -3242,7 +3302,6 @@
             hideEmptyFolders: 'shrinkray-hide-empty-folders',
             selectedPreset: 'shrinkray-selected-preset',
             includeSubfolders: 'shrinkray-include-subfolders',
-            notifyOnComplete: 'shrinkray-notify-on-complete',
             clearRecentlyCompleted: 'shrinkray-clear-recently-completed',
             activeTab: 'shrinkray-active-tab'
         };
@@ -6259,10 +6318,6 @@
                     }
                     updateJobs(data.jobs);
                     updateStats(data.stats);
-                } else if (data.type === 'notify_sent') {
-                    // Notification was sent, uncheck the checkbox
-                    document.getElementById('notify-checkbox').checked = false;
-                    localStorage.setItem(storageKeys.notifyOnComplete, 'false');
                 } else if (data.type === 'batch_added' && data.jobs) {
                     // Performance: Handle batch of jobs in single DOM operation
                     handleBatchAdded(data.jobs);
@@ -6671,6 +6726,8 @@
                 }
 
                 document.getElementById('setting-original-handling').value = config.original_handling || 'replace';
+                document.getElementById('setting-original-retention').value = String(config.original_retention_days || 0);
+                document.getElementById('setting-notify-only-failures').checked = !!config.notify_only_failures;
                 document.getElementById('setting-subtitle-handling').value = config.subtitle_handling || 'convert';
                 document.getElementById('setting-workers').value = config.workers || 1;
                 const layoutDesign = config.layout_design || 'split';
@@ -6711,12 +6768,7 @@
                 const notifyCheckbox = document.getElementById('notify-checkbox');
                 if (config.pushover_configured || config.ntfy_configured) {
                     notifyContainer.style.display = 'flex';
-                    const storedNotify = localStorage.getItem(storageKeys.notifyOnComplete);
-                    const notifyValue = storedNotify !== null ? storedNotify === 'true' : (config.notify_on_complete || false);
-                    notifyCheckbox.checked = notifyValue;
-                    if (notifyValue !== (config.notify_on_complete || false)) {
-                        updateNotifySetting(notifyValue);
-                    }
+                    notifyCheckbox.checked = !!config.notify_on_complete;
                 } else {
                     notifyContainer.style.display = 'none';
                 }
@@ -6819,7 +6871,6 @@
         }
 
         async function updateNotifySetting(checked) {
-            localStorage.setItem(storageKeys.notifyOnComplete, String(checked));
             try {
                 await fetch('/api/config', {
                     method: 'PUT',
@@ -6960,6 +7011,56 @@
         setInterval(updateElapsedDisplays, 1000);
         loadSettings();
         loadPresets();
+
+        function timeAgo(date) {
+            const minutes = Math.floor((Date.now() - date.getTime()) / 60000);
+            if (minutes < 1) return 'Just now';
+            if (minutes < 60) return `${minutes} min ago`;
+            if (minutes < 1440) return `${Math.floor(minutes / 60)} h ago`;
+            return `${Math.floor(minutes / 1440)} days ago`;
+        }
+
+        // Overview for someone who only looks now and then
+        async function loadSummary() {
+            const panel = document.getElementById('glance');
+            try {
+                const resp = await fetch('/api/summary');
+                if (!resp.ok) return;
+                const data = await resp.json();
+                const failed = data.failed || [];
+                if (!data.total_saved && !data.last_at && !failed.length && !data.kept_originals) {
+                    panel.hidden = true;
+                    return;
+                }
+                const card = (label, value, detail, attention) => {
+                    const el = document.createElement('div');
+                    el.className = attention ? 'glance-card attention' : 'glance-card';
+                    [['glance-label', label], ['glance-value', value], ['glance-detail', detail]].forEach(([className, text]) => {
+                        const line = document.createElement('div');
+                        line.className = className;
+                        line.textContent = text;
+                        line.title = text;
+                        el.appendChild(line);
+                    });
+                    return el;
+                };
+                const retention = data.retention_days
+                    ? `deleted after ${data.retention_days} day${data.retention_days > 1 ? 's' : ''}`
+                    : 'kept until you delete them';
+                panel.replaceChildren(
+                    card('Space saved', formatBytes(data.total_saved || 0), 'since the first transcode'),
+                    card('Last activity', data.last_at ? timeAgo(new Date(data.last_at)) : 'None yet', data.last_name || ''),
+                    card('Needs attention', failed.length ? `${failed.length} failed` : 'Nothing', failed.join(', '), failed.length > 0),
+                    card('Originals kept', String(data.kept_originals || 0),
+                        data.kept_originals ? `${formatBytes(data.kept_bytes)}, ${retention}` : ''),
+                );
+                panel.hidden = false;
+            } catch (err) {
+                console.error('Summary error:', err);
+            }
+        }
+        loadSummary();
+        setInterval(loadSummary, 30000);
 
         window.addEventListener('popstate', (event) => {
             const statePath = event.state?.path ?? getPathFromLocation();

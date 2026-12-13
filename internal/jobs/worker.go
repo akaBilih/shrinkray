@@ -92,6 +92,8 @@ func (p *WorkerPool) Start() {
 	for _, w := range p.workers {
 		w.Start(p.ctx)
 	}
+
+	go sweepLoop(p.ctx, p.queue.Retained(), func() int { return p.cfg.OriginalRetentionDays })
 }
 
 // Stop stops all workers gracefully
@@ -500,6 +502,10 @@ func (w *Worker) processJob(job *Job) {
 		os.Remove(tempPath)
 		w.queue.FailJob(job.ID, fmt.Sprintf("failed to finalize: %v", err))
 		return
+	}
+
+	if !replace {
+		w.queue.Retained().Add(job.InputPath+".old", finalPath, time.Now())
 	}
 
 	// Invalidate cache for the output file so browser shows updated metadata

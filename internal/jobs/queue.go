@@ -14,6 +14,7 @@ import (
 
 // Queue manages the job queue with persistence
 type Queue struct {
+	retained *RetentionLedger
 	mu             sync.RWMutex
 	jobs           map[string]*Job
 	order          []string             // Job IDs in order of creation
@@ -45,6 +46,12 @@ func NewQueue(filePath string) (*Queue, error) {
 		fallbackTimes:  make([]time.Time, 0),
 	}
 
+	ledgerPath := ""
+	if filePath != "" {
+		ledgerPath = filepath.Join(filepath.Dir(filePath), "retained.json")
+	}
+	q.retained = newRetentionLedger(ledgerPath)
+
 	// Try to load existing queue
 	if filePath != "" {
 		if err := q.load(); err != nil && !os.IsNotExist(err) {
@@ -54,6 +61,9 @@ func NewQueue(filePath string) (*Queue, error) {
 
 	return q, nil
 }
+
+// Retained returns the record of kept originals.
+func (q *Queue) Retained() *RetentionLedger { return q.retained }
 
 // persistenceData is the structure saved to disk
 type persistenceData struct {

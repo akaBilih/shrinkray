@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 - The output is checked (readable, same duration) before the original is touched
+- Overview panel: space saved, last activity, failures and kept originals
+- Kept originals can be deleted automatically after a number of days
+- Failures-only notification mode
+- Notifications are sent by the server, even with the page closed, and stay on
 
 ### Fixed
 - Folder and file names with quotes or markup no longer break the file browser or

@@ -195,6 +195,10 @@ func main() {
 	workerPool.Start()
 	defer workerPool.Stop()
 
+	notifyCtx, stopNotifier := context.WithCancel(context.Background())
+	defer stopNotifier()
+	handler.StartNotifier(notifyCtx)
+
 	uiMode := "production"
 	if *debugUI {
 		uiMode = "debug"

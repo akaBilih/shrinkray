@@ -30,13 +30,15 @@ type Handler struct {
 	cfgPath    string
 	pushover   *pushover.Client
 	ntfy       *ntfy.Client
+	reported   map[string]bool // finished jobs already notified, guarded by notifyMu
 	notifyMu   sync.Mutex // Protects notification sending to prevent duplicates
 }
 
 // NewHandler creates a new API handler
 func NewHandler(browser *browse.Browser, queue *jobs.Queue, workerPool *jobs.WorkerPool, cfg *config.Config, cfgPath string) *Handler {
 	browser.SetHideProcessingTmp(cfg.HideProcessingTmp)
-	return &Handler{
+	h := &Handler{
+		reported:   make(map[string]bool),
 		browser:    browser,
 		queue:      queue,
 		workerPool: workerPool,
@@ -45,6 +47,8 @@ func NewHandler(browser *browse.Browser, queue *jobs.Queue, workerPool *jobs.Wor
 		pushover:   pushover.NewClient(cfg.PushoverUserKey, cfg.PushoverAppToken),
 		ntfy:       ntfy.NewClient(cfg.NtfyServer, cfg.NtfyTopic, cfg.NtfyToken),
 	}
+	h.markFinishedReported()
+	return h
 }
 
 // response helpers
@@ -626,6 +630,8 @@ func (h *Handler) GetConfig(w http.ResponseWriter, r *http.Request) {
 		"ntfy_token":              h.cfg.NtfyToken,
 		"ntfy_configured":         h.ntfy.IsConfigured(),
 		"notify_on_complete":      h.cfg.NotifyOnComplete,
+		"notify_only_failures":    h.cfg.NotifyOnlyFailures,
+		"original_retention_days": h.cfg.OriginalRetentionDays,
 		"hide_processing_tmp":     h.cfg.HideProcessingTmp,
 		"allow_software_fallback": h.cfg.AllowSoftwareFallback,
 		"quality_hevc":            h.cfg.QualityHEVC,
@@ -658,6 +664,8 @@ type UpdateConfigRequest struct {
 	NtfyTopic             *string `json:"ntfy_topic,omitempty"`
 	NtfyToken             *string `json:"ntfy_token,omitempty"`
 	NotifyOnComplete      *bool   `json:"notify_on_complete,omitempty"`
+	NotifyOnlyFailures    *bool   `json:"notify_only_failures,omitempty"`
+	OriginalRetentionDays *int    `json:"original_retention_days,omitempty"`
 	HideProcessingTmp     *bool   `json:"hide_processing_tmp,omitempty"`
 	AllowSoftwareFallback *bool   `json:"allow_software_fallback,omitempty"`
 	QualityHEVC           *int    `json:"quality_hevc,omitempty"`
@@ -725,6 +733,16 @@ func (h *Handler) UpdateConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.NotifyOnComplete != nil {
 		h.cfg.NotifyOnComplete = *req.NotifyOnComplete
+	}
+	if req.NotifyOnlyFailures != nil {
+		h.cfg.NotifyOnlyFailures = *req.NotifyOnlyFailures
+	}
+	if req.OriginalRetentionDays != nil {
+		if *req.OriginalRetentionDays < 0 {
+			writeError(w, http.StatusBadRequest, "original_retention_days cannot be negative")
+			return
+		}
+		h.cfg.OriginalRetentionDays = *req.OriginalRetentionDays
 	}
 	if req.HideProcessingTmp != nil {
 		h.cfg.HideProcessingTmp = *req.HideProcessingTmp
@@ -850,6 +868,8 @@ func (h *Handler) ApplyConfig(newCfg *config.Config) {
 	h.cfg.NtfyTopic = newCfg.NtfyTopic
 	h.cfg.NtfyToken = newCfg.NtfyToken
 	h.cfg.NotifyOnComplete = newCfg.NotifyOnComplete
+	h.cfg.NotifyOnlyFailures = newCfg.NotifyOnlyFailures
+	h.cfg.OriginalRetentionDays = newCfg.OriginalRetentionDays
 	h.cfg.HideProcessingTmp = newCfg.HideProcessingTmp
 	h.cfg.AllowSoftwareFallback = newCfg.AllowSoftwareFallback
 	h.cfg.Features = newCfg.Features

@@ -90,6 +90,13 @@ type Config struct {
 	// NotifyOnComplete triggers a notification when all jobs finish
 	NotifyOnComplete bool `yaml:"notify_on_complete"`
 
+	// NotifyOnlyFailures limits notifications to batches with failed jobs
+	NotifyOnlyFailures bool `yaml:"notify_only_failures"`
+
+	// OriginalRetentionDays deletes originals kept as .old after this many days.
+	// 0 keeps them forever.
+	OriginalRetentionDays int `yaml:"original_retention_days"`
+
 	// HideProcessingTmp controls hiding shrinkray.tmp files from the UI
 	HideProcessingTmp bool `yaml:"hide_processing_tmp"`
 
