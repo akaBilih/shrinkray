@@ -711,14 +711,27 @@ func copyFile(src, dst string) error {
 	if _, err := io.Copy(dstFile, srcFile); err != nil {
 		return err
 	}
+	// Make sure the data is on disk before the caller deletes anything.
+	if err := dstFile.Sync(); err != nil {
+		return err
+	}
 
 	return dstFile.Close()
 }
 
+// moveFile renames src to dst, copying instead when they are on different filesystems.
+func moveFile(src, dst string) error {
+	if os.Rename(src, dst) == nil {
+		return nil
+	}
+	return copyFile(src, dst)
+}
+
 // FinalizeTranscode handles the original file based on the configured behavior
-// If replace=true, deletes original and copies temp to final location
-// If replace=false (keep), renames original to .old and copies temp to final location
-// Uses copy-then-delete instead of rename to support cross-filesystem moves.
+// If replace=true, the output takes the original's place and the original is deleted
+// If replace=false (keep), the original is renamed to .old
+// The output is first staged next to its destination, so a failed copy leaves
+// the original untouched. It never overwrites another file.
 // Preserves the original file's modification time on the output.
 func FinalizeTranscode(inputPath, tempPath string, replace bool) (finalPath string, err error) {
 	dir := filepath.Dir(inputPath)
@@ -727,38 +740,63 @@ func FinalizeTranscode(inputPath, tempPath string, replace bool) (finalPath stri
 	name := strings.TrimSuffix(base, ext)
 	finalPath = filepath.Join(dir, name+".mkv")
 
+	// Get original file's modification time before we do anything
 	inputInfo, err := os.Stat(inputPath)
 	if err != nil {
 		return "", fmt.Errorf("failed to stat input file: %w", err)
 	}
 	originalModTime := inputInfo.ModTime()
 
-	if replace {
-		if err := os.Remove(inputPath); err != nil {
-			return "", fmt.Errorf("failed to remove original file: %w", err)
+	// inPlace means the original itself is at the destination (mkv in, mkv out).
+	// On case-insensitive filesystems video.MKV and video.mkv are one file.
+	inPlace := finalPath == inputPath
+	if !inPlace {
+		if info, err := os.Stat(finalPath); err == nil {
+			if !strings.EqualFold(finalPath, inputPath) || !os.SameFile(inputInfo, info) {
+				return "", fmt.Errorf("%s already exists, not overwriting it", finalPath)
+			}
+			inPlace = true
+		} else if !os.IsNotExist(err) {
+			return "", fmt.Errorf("failed to check destination: %w", err)
 		}
-
-		if err := copyFile(tempPath, finalPath); err != nil {
-			return "", fmt.Errorf("failed to copy temp to final location: %w", err)
-		}
-
-		_ = os.Chtimes(finalPath, originalModTime, originalModTime)
-
-		os.Remove(tempPath)
-		return finalPath, nil
 	}
 
 	oldPath := inputPath + ".old"
-	if err := os.Rename(inputPath, oldPath); err != nil {
-		return "", fmt.Errorf("failed to rename original to .old: %w", err)
+	if !replace {
+		if _, err := os.Lstat(oldPath); !os.IsNotExist(err) {
+			return "", fmt.Errorf("%s already exists, not overwriting it", oldPath)
+		}
 	}
 
-	if err := copyFile(tempPath, finalPath); err != nil {
-		_ = os.Rename(oldPath, inputPath)
+	staged := finalPath + ".partial"
+	if err := moveFile(tempPath, staged); err != nil {
+		_ = os.Remove(staged)
 		return "", fmt.Errorf("failed to copy temp to final location: %w", err)
 	}
+	// Gone already once renamed into place; this cleans up after an error.
+	defer os.Remove(staged)
 
-	_ = os.Chtimes(finalPath, originalModTime, originalModTime)
+	_ = os.Chtimes(staged, originalModTime, originalModTime)
+
+	if !replace {
+		if err := os.Rename(inputPath, oldPath); err != nil {
+			return "", fmt.Errorf("failed to rename original to .old: %w", err)
+		}
+	}
+
+	if err := os.Rename(staged, finalPath); err != nil {
+		if !replace {
+			_ = os.Rename(oldPath, inputPath)
+		}
+		return "", fmt.Errorf("failed to move output into place: %w", err)
+	}
+
+	if replace && !inPlace {
+		if err := os.Remove(inputPath); err != nil {
+			_ = os.Remove(finalPath)
+			return "", fmt.Errorf("failed to remove original file: %w", err)
+		}
+	}
 
 	os.Remove(tempPath)
 	return finalPath, nil
