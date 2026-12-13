@@ -343,12 +343,12 @@ func BuildPresetArgs(preset *Preset, sourceBitrate int64, subtitleCodecs []strin
 			if framesOnGPU {
 				// HW decode → frames already on GPU → HW scale with explicit color handling
 				outputArgs = append(outputArgs,
-					"-filter:v:0", fmt.Sprintf("scale_vaapi=w=-2:h='min(ih,%d)':format=%s:%s", preset.MaxHeight, vaapiFormat, colorParams),
+					"-filter:v:0", fmt.Sprintf("scale_vaapi=w=-2:h='%s':format=%s:%s", fitHeight(preset.MaxHeight), vaapiFormat, colorParams),
 				)
 			} else {
 				// SW/CPU decode → upload to GPU → HW scale with explicit color handling
 				outputArgs = append(outputArgs,
-					"-filter:v:0", fmt.Sprintf("format=%s,hwupload,scale_vaapi=w=-2:h='min(ih,%d)':format=%s:%s", swFormat, preset.MaxHeight, vaapiFormat, colorParams),
+					"-filter:v:0", fmt.Sprintf("format=%s,hwupload,scale_vaapi=w=-2:h='%s':format=%s:%s", swFormat, fitHeight(preset.MaxHeight), vaapiFormat, colorParams),
 				)
 			}
 		} else {
@@ -373,7 +373,7 @@ func BuildPresetArgs(preset *Preset, sourceBitrate int64, subtitleCodecs []strin
 			scaleFilter = "scale"
 		}
 		outputArgs = append(outputArgs,
-			"-filter:v:0", fmt.Sprintf("%s=-2:'min(ih,%d)'", scaleFilter, preset.MaxHeight),
+			"-filter:v:0", fmt.Sprintf("%s=-2:'%s'", scaleFilter, fitHeight(preset.MaxHeight)),
 		)
 	}
 	// No filter for non-VAAPI paths without scaling (correct)
@@ -608,4 +608,16 @@ func GetHardwarePath(encoder HWAccel, pixFmt string, videoCodec string) string {
 	}
 
 	return decode + "→" + encode
+}
+
+// MaxWidth is the width of the 16:9 screen a downscale preset targets.
+func MaxWidth(maxHeight int) int {
+	return maxHeight * 16 / 9
+}
+
+// fitHeight is the ffmpeg expression for the output height that fits the whole
+// picture inside that screen without cropping or enlarging it: wide films are
+// limited by width, so 3840x1600 becomes 1920x800. The result is always even.
+func fitHeight(maxHeight int) string {
+	return fmt.Sprintf("trunc(min(ih,min(%d,%d*ih/iw))/2)*2", maxHeight, MaxWidth(maxHeight))
 }

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-14
+
+### Changed
+- The 1080p and 720p presets fit the whole picture inside 1920x1080 or 1280x720:
+  a 3840x1600 film becomes 1920x800 instead of 2592x1080. Nothing is cropped
+
 ## [1.4.0] - 2026-12-14
 
 ### Added
