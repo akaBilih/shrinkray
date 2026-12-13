@@ -1328,7 +1328,7 @@ func checkSkipReason(probe *ffmpeg.ProbeResult, preset *ffmpeg.Preset) string {
 	// Downscale presets only care about resolution: a larger file is worth
 	// transcoding even if it already uses the target codec.
 	if preset.MaxHeight > 0 {
-		if probe.Height <= preset.MaxHeight {
+		if probe.Height <= preset.MaxHeight && probe.Width <= ffmpeg.MaxWidth(preset.MaxHeight) {
 			return fmt.Sprintf("File is already %dp or smaller", preset.MaxHeight)
 		}
 		return ""
