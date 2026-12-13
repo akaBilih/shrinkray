@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Folder and file names with quotes or markup no longer break the file browser or
   run as code
 - The breadcrumb starts at the media folder instead of the filesystem root
+- Security: paths in sibling folders that share the media folder's name prefix
+  (such as `/media-private`) can no longer be browsed or transcoded
 
 ### Changed
 - Start Transcode asks for confirmation when originals will be deleted
