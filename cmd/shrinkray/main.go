@@ -4,6 +4,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -20,10 +21,14 @@ import (
 	"github.com/gwlsn/shrinkray/internal/config"
 	"github.com/gwlsn/shrinkray/internal/ffmpeg"
 	"github.com/gwlsn/shrinkray/internal/jobs"
+	"github.com/gwlsn/shrinkray/internal/logbuf"
 	"github.com/gwlsn/shrinkray/internal/logger"
 )
 
 func main() {
+	// Keep a copy of the log for the web UI.
+	log.SetOutput(io.MultiWriter(os.Stderr, logbuf.Server))
+
 	// Parse command line flags
 	configPath := flag.String("config", "", "Path to config file (default: ./config/shrinkray.yaml)")
 	port := flag.Int("port", 8080, "Port to listen on")

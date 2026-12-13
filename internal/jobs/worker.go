@@ -3,14 +3,18 @@ package jobs
 import (
 	"context"
 	"fmt"
+	"io"
 	"log"
 	"os"
+	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/gwlsn/shrinkray/internal/config"
 	"github.com/gwlsn/shrinkray/internal/ffmpeg"
+	"github.com/gwlsn/shrinkray/internal/logbuf"
 )
 
 // CacheInvalidator is called when a file is transcoded to invalidate cached probe data
@@ -416,7 +420,21 @@ func (w *Worker) processJob(job *Job) {
 	}()
 
 	duration := time.Duration(job.Duration) * time.Millisecond
-	result, err := w.transcoder.Transcode(jobCtx, job.InputPath, tempPath, preset, duration, job.Bitrate, job.SubtitleCodecs, w.cfg.SubtitleHandling, job.BitDepth, job.PixFmt, job.VideoCodec, w.cfg.QualityHEVC, w.cfg.QualityAV1, progressCh)
+	jobLog := logbuf.Tasks.Start(job.ID)
+	fmt.Fprintf(jobLog, "%s %s\npreset: %s, encoder: %s\n", time.Now().Format(time.RFC3339), job.InputPath, preset.Name, preset.Encoder)
+	defer func() {
+		if done := w.queue.Get(job.ID); done != nil {
+			fmt.Fprintf(jobLog, "\n%s result: %s %s\n", time.Now().Format(time.RFC3339), done.Status, done.Error)
+			log.Printf("[worker] %s: %s %s", done.InputPath, done.Status, done.Error)
+		}
+	}()
+	excluded, hasAudio, keptSubtitles := w.inspectTracks(jobCtx, job.InputPath, jobLog)
+	// Subtitle handling must judge only the tracks that stay.
+	subtitleCodecs := job.SubtitleCodecs
+	if len(excluded) > 0 {
+		subtitleCodecs = keptSubtitles
+	}
+	result, err := w.transcoder.Transcode(jobCtx, job.InputPath, tempPath, preset, duration, job.Bitrate, subtitleCodecs, w.cfg.SubtitleHandling, job.BitDepth, job.PixFmt, job.VideoCodec, w.cfg.QualityHEVC, w.cfg.QualityAV1, progressCh, ffmpeg.TranscodeExtras{ExcludeStreams: excluded, Log: jobLog})
 
 	if err != nil {
 		// Check if it was cancelled
@@ -482,7 +500,7 @@ func (w *Worker) processJob(job *Job) {
 	// Make sure the output is readable and complete before touching the original
 	output, err := w.prober.Probe(jobCtx, tempPath)
 	if err == nil {
-		err = checkOutput(output, duration)
+		err = checkOutput(output, duration, hasAudio)
 	}
 	if err != nil {
 		os.Remove(tempPath)
@@ -517,6 +535,29 @@ func (w *Worker) processJob(job *Job) {
 
 	// Mark job complete
 	w.queue.CompleteJob(job.ID, finalPath, result.OutputSize)
+}
+
+// inspectTracks applies the track filters and reports whether the source has
+// audio. If the file cannot be inspected, every track is kept.
+func (w *Worker) inspectTracks(ctx context.Context, path string, jobLog io.Writer) (excluded []int, hasAudio bool, keptSubtitles []string) {
+	options := ffmpeg.TrackOptions{
+		Audio:     ffmpeg.TrackFilter{Mode: w.cfg.AudioFilter, Languages: w.cfg.AudioLanguages},
+		Subtitles: ffmpeg.TrackFilter{Mode: w.cfg.SubtitleFilter, Languages: w.cfg.SubtitleLanguages},
+	}
+	probe, err := w.prober.Probe(ctx, path)
+	if err != nil {
+		fmt.Fprintf(jobLog, "cannot read the tracks, keeping all of them: %v\n", err)
+		return nil, false, nil
+	}
+	excluded = ffmpeg.ExcludedStreams(probe.Streams, options)
+	for _, s := range probe.Streams {
+		if slices.Contains(excluded, s.Index) {
+			fmt.Fprintf(jobLog, "leaving out %s track %d (%s, %s)\n", s.Type, s.Index, s.Language, s.Codec)
+		} else if s.Type == "subtitle" && s.Codec != "" {
+			keptSubtitles = append(keptSubtitles, strings.ToLower(s.Codec))
+		}
+	}
+	return excluded, probe.AudioCodec != "", keptSubtitles
 }
 
 // CancelCurrentJob cancels the job if it matches the given ID

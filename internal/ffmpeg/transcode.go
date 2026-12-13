@@ -352,6 +352,12 @@ func (b *boundedBuffer) String() string {
 	return string(result)
 }
 
+// TranscodeExtras are optional settings for a transcode.
+type TranscodeExtras struct {
+	ExcludeStreams []int     // input stream indexes to leave out
+	Log            io.Writer // also receives ffmpeg's messages
+}
+
 // Transcoder wraps ffmpeg transcoding functionality
 type Transcoder struct {
 	ffmpegPath string
@@ -433,7 +439,13 @@ func (t *Transcoder) Transcode(
 	qualityHEVC int,
 	qualityAV1 int,
 	progressCh chan<- Progress,
+	extras ...TranscodeExtras,
 ) (*TranscodeResult, error) {
+	var extra TranscodeExtras
+	if len(extras) > 0 {
+		extra = extras[0]
+	}
+
 	startTime := time.Now()
 
 	// Get input file size
@@ -472,10 +484,17 @@ func (t *Transcoder) Transcode(
 		"-progress", "pipe:1", // Output progress to stdout
 	)
 	args = append(args, outputArgs...)
+	// Negative maps go after the "map everything" ones they subtract from.
+	for _, index := range extra.ExcludeStreams {
+		args = append(args, "-map", fmt.Sprintf("-0:%d", index))
+	}
 	args = append(args, outputPath)
 
 	// Log the ffmpeg command for debugging
 	log.Printf("[transcode] Running: ffmpeg %s", strings.Join(args, " "))
+	if extra.Log != nil {
+		fmt.Fprintf(extra.Log, "ffmpeg %s\n", strings.Join(args, " "))
+	}
 
 	cmd := exec.CommandContext(ctx, t.ffmpegPath, args...)
 
@@ -606,11 +625,25 @@ func (t *Transcoder) Transcode(
 		scanner := bufio.NewScanner(stderr)
 		scanner.Split(scanCRLF)
 		var lastStatsTime time.Duration
+		statsLine := false // the job log's current line is a progress line
 
 		for scanner.Scan() {
 			line := scanner.Text()
 			if line != "" {
 				_, _ = stderrBuf.Write(append([]byte(line), '\n'))
+			}
+			if extra.Log != nil && line != "" {
+				// Progress lines overwrite each other instead of piling up.
+				if _, _, isStats := parseFFmpegStatsLine(line); isStats {
+					fmt.Fprintf(extra.Log, "\r%s", line)
+					statsLine = true
+				} else {
+					if statsLine {
+						fmt.Fprintln(extra.Log)
+						statsLine = false
+					}
+					fmt.Fprintln(extra.Log, line)
+				}
 			}
 
 			statsTime, statsSpeed, ok := parseFFmpegStatsLine(line)

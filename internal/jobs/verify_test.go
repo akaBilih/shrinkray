@@ -7,6 +7,26 @@ import (
 	"github.com/gwlsn/shrinkray/internal/ffmpeg"
 )
 
+func TestCheckSkipReasonDownscale(t *testing.T) {
+	downscale := &ffmpeg.Preset{Codec: ffmpeg.CodecHEVC, MaxHeight: 1080}
+	if got := checkSkipReason(&ffmpeg.ProbeResult{IsHEVC: true, Height: 1600}, downscale); got != "" {
+		t.Errorf("HEVC above the target height skipped: %s", got)
+	}
+	if got := checkSkipReason(&ffmpeg.ProbeResult{IsHEVC: true, Height: 800}, downscale); got == "" {
+		t.Error("file already small enough was not skipped")
+	}
+	compress := &ffmpeg.Preset{Codec: ffmpeg.CodecHEVC}
+	if got := checkSkipReason(&ffmpeg.ProbeResult{IsHEVC: true, Height: 1600}, compress); got == "" {
+		t.Error("same codec without downscaling was not skipped")
+	}
+}
+
+func TestCheckOutputAudio(t *testing.T) {
+	if checkOutput(&ffmpeg.ProbeResult{VideoCodec: "hevc"}, 0, true) == nil {
+		t.Error("output that lost all audio was accepted")
+	}
+}
+
 func TestCheckOutput(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -24,7 +44,7 @@ func TestCheckOutput(t *testing.T) {
 		{"unknown source length", "hevc", time.Minute, 0, true},
 	}
 	for _, c := range cases {
-		err := checkOutput(&ffmpeg.ProbeResult{VideoCodec: c.codec, Duration: c.got}, c.want)
+		err := checkOutput(&ffmpeg.ProbeResult{VideoCodec: c.codec, Duration: c.got}, c.want, false)
 		if (err == nil) != c.ok {
 			t.Errorf("%s: err = %v", c.name, err)
 		}

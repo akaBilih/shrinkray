@@ -10,9 +10,12 @@ import (
 
 // checkOutput decides whether a transcoded file is good enough to replace the
 // original: it must have video and, when the source length is known, match it.
-func checkOutput(probe *ffmpeg.ProbeResult, want time.Duration) error {
+func checkOutput(probe *ffmpeg.ProbeResult, want time.Duration, wantAudio bool) error {
 	if probe.VideoCodec == "" {
 		return errors.New("output has no video stream")
+	}
+	if wantAudio && probe.AudioCodec == "" {
+		return errors.New("output has no audio stream")
 	}
 	if want <= 0 {
 		return nil

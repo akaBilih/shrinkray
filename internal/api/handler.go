@@ -31,7 +31,7 @@ type Handler struct {
 	pushover   *pushover.Client
 	ntfy       *ntfy.Client
 	reported   map[string]bool // finished jobs already notified, guarded by notifyMu
-	notifyMu   sync.Mutex // Protects notification sending to prevent duplicates
+	notifyMu   sync.Mutex      // Protects notification sending to prevent duplicates
 }
 
 // NewHandler creates a new API handler
@@ -632,6 +632,10 @@ func (h *Handler) GetConfig(w http.ResponseWriter, r *http.Request) {
 		"notify_on_complete":      h.cfg.NotifyOnComplete,
 		"notify_only_failures":    h.cfg.NotifyOnlyFailures,
 		"original_retention_days": h.cfg.OriginalRetentionDays,
+		"audio_filter":            h.cfg.AudioFilter,
+		"audio_languages":         h.cfg.AudioLanguages,
+		"subtitle_filter":         h.cfg.SubtitleFilter,
+		"subtitle_languages":      h.cfg.SubtitleLanguages,
 		"hide_processing_tmp":     h.cfg.HideProcessingTmp,
 		"allow_software_fallback": h.cfg.AllowSoftwareFallback,
 		"quality_hevc":            h.cfg.QualityHEVC,
@@ -666,6 +670,10 @@ type UpdateConfigRequest struct {
 	NotifyOnComplete      *bool   `json:"notify_on_complete,omitempty"`
 	NotifyOnlyFailures    *bool   `json:"notify_only_failures,omitempty"`
 	OriginalRetentionDays *int    `json:"original_retention_days,omitempty"`
+	AudioFilter           *string `json:"audio_filter,omitempty"`
+	AudioLanguages        *string `json:"audio_languages,omitempty"`
+	SubtitleFilter        *string `json:"subtitle_filter,omitempty"`
+	SubtitleLanguages     *string `json:"subtitle_languages,omitempty"`
 	HideProcessingTmp     *bool   `json:"hide_processing_tmp,omitempty"`
 	AllowSoftwareFallback *bool   `json:"allow_software_fallback,omitempty"`
 	QualityHEVC           *int    `json:"quality_hevc,omitempty"`
@@ -743,6 +751,25 @@ func (h *Handler) UpdateConfig(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		h.cfg.OriginalRetentionDays = *req.OriginalRetentionDays
+	}
+	for _, filter := range []struct {
+		value *string
+		field *string
+	}{{req.AudioFilter, &h.cfg.AudioFilter}, {req.SubtitleFilter, &h.cfg.SubtitleFilter}} {
+		if filter.value == nil {
+			continue
+		}
+		if v := *filter.value; v != "" && v != ffmpeg.FilterKeep && v != ffmpeg.FilterRemove {
+			writeError(w, http.StatusBadRequest, "track filter must be empty, keep or remove")
+			return
+		}
+		*filter.field = *filter.value
+	}
+	if req.AudioLanguages != nil {
+		h.cfg.AudioLanguages = *req.AudioLanguages
+	}
+	if req.SubtitleLanguages != nil {
+		h.cfg.SubtitleLanguages = *req.SubtitleLanguages
 	}
 	if req.HideProcessingTmp != nil {
 		h.cfg.HideProcessingTmp = *req.HideProcessingTmp
@@ -870,6 +897,10 @@ func (h *Handler) ApplyConfig(newCfg *config.Config) {
 	h.cfg.NotifyOnComplete = newCfg.NotifyOnComplete
 	h.cfg.NotifyOnlyFailures = newCfg.NotifyOnlyFailures
 	h.cfg.OriginalRetentionDays = newCfg.OriginalRetentionDays
+	h.cfg.AudioFilter = newCfg.AudioFilter
+	h.cfg.AudioLanguages = newCfg.AudioLanguages
+	h.cfg.SubtitleFilter = newCfg.SubtitleFilter
+	h.cfg.SubtitleLanguages = newCfg.SubtitleLanguages
 	h.cfg.HideProcessingTmp = newCfg.HideProcessingTmp
 	h.cfg.AllowSoftwareFallback = newCfg.AllowSoftwareFallback
 	h.cfg.Features = newCfg.Features

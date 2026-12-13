@@ -23,16 +23,18 @@ type ProbeResult struct {
 	Height         int           `json:"height"`
 	Bitrate        int64         `json:"bitrate"` // bits per second
 	FrameRate      float64       `json:"frame_rate"`
-	IsHEVC         bool          `json:"is_hevc"`    // true if already x265/HEVC
-	IsAV1          bool          `json:"is_av1"`     // true if already AV1
-	PixFmt         string        `json:"pix_fmt"`    // pixel format (e.g., yuv420p, yuv420p10le)
-	BitDepth       int           `json:"bit_depth"`  // color bit depth (8, 10, 12)
+	IsHEVC         bool          `json:"is_hevc"`     // true if already x265/HEVC
+	IsAV1          bool          `json:"is_av1"`      // true if already AV1
+	PixFmt         string        `json:"pix_fmt"`     // pixel format (e.g., yuv420p, yuv420p10le)
+	BitDepth       int           `json:"bit_depth"`   // color bit depth (8, 10, 12)
 	ColorRange     string        `json:"color_range"` // tv (limited) or pc (full)
 	Streams        []ProbeStream `json:"streams,omitempty"`
 }
 
 // ProbeStream contains metadata about a media stream.
 type ProbeStream struct {
+	Index     int     `json:"index"`
+	Language  string  `json:"language,omitempty"`
 	Type      string  `json:"type"`
 	Codec     string  `json:"codec"`
 	Width     int     `json:"width,omitempty"`
@@ -55,6 +57,7 @@ type ffprobeFormat struct {
 }
 
 type ffprobeStream struct {
+	Index            int               `json:"index"`
 	CodecType        string            `json:"codec_type"`
 	CodecName        string            `json:"codec_name"`
 	Width            int               `json:"width"`
@@ -130,8 +133,10 @@ func (p *Prober) Probe(ctx context.Context, path string) (*ProbeResult, error) {
 		}
 
 		probeStream := ProbeStream{
-			Type:  stream.CodecType,
-			Codec: stream.CodecName,
+			Index:    stream.Index,
+			Language: stream.Tags["language"],
+			Type:     stream.CodecType,
+			Codec:    stream.CodecName,
 		}
 		if stream.Width > 0 {
 			probeStream.Width = stream.Width
