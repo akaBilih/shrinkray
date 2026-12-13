@@ -95,6 +95,8 @@ export async function mockAPI(page: Page) {
     body: JSON.stringify({ path: '/media', directories: [], files: [] }),
   }));
 
-  // Mock SSE to prevent hanging
-  await page.route('**/api/jobs/stream', route => route.abort());
+  // Mock SSE by never answering: the EventSource stays in CONNECTING.
+  // Aborting it, or fulfilling it with a finite body, fires onerror, and the
+  // offline banner then covers the header and swallows clicks on its buttons.
+  await page.route('**/api/jobs/stream', () => {});
 }

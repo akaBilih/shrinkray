@@ -114,7 +114,10 @@ test.describe('Accessibility', () => {
       const cards = page.locator('.preset-card');
       const firstCard = cards.first();
       const secondCard = cards.nth(1);
-      
+
+      // The modal fades in: until it is visible, Tab cannot reach its content.
+      await expect(firstCard).toBeVisible();
+
       await page.keyboard.press('Tab');
       await page.keyboard.press('Tab');
       await expect(firstCard).toBeFocused();
