@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -359,6 +360,10 @@ func (b *Browser) GetVideoFilesWithOptions(ctx context.Context, paths []string, 
 		return results[i].Path < results[j].Path
 	})
 
+	// A folder and a file inside it may both be selected.
+	sort.Slice(results, func(i, j int) bool { return results[i].Path < results[j].Path })
+	results = slices.CompactFunc(results, func(x, y *ffmpeg.ProbeResult) bool { return x.Path == y.Path })
+
 	return results, nil
 }
 
@@ -429,6 +434,9 @@ func (b *Browser) DiscoverVideoFiles(ctx context.Context, paths []string, opts G
 	sort.Slice(results, func(i, j int) bool {
 		return results[i].Path < results[j].Path
 	})
+
+	// A folder and a file inside it may both be selected.
+	results = slices.CompactFunc(results, func(x, y DiscoveredFile) bool { return x.Path == y.Path })
 
 	return results, nil
 }

@@ -7,9 +7,9 @@ import (
 	"log"
 	"os"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gwlsn/shrinkray/internal/config"
@@ -37,6 +37,11 @@ type Worker struct {
 	currentJobMu sync.Mutex
 	currentJob   *Job
 	jobCancel    context.CancelFunc
+
+	// retiring marks a worker the pool no longer wants: it finishes its job
+	// and then exits if leave agrees.
+	retiring atomic.Bool
+	leave    func() bool
 }
 
 // WorkerPool manages multiple workers
@@ -85,6 +90,7 @@ func (p *WorkerPool) createWorker() *Worker {
 		invalidateCache: p.invalidateCache,
 	}
 	p.nextWorkerID++
+	worker.leave = func() bool { return p.remove(worker) }
 	return worker
 }
 
@@ -174,10 +180,8 @@ func (p *WorkerPool) IsJobPaused(jobID string) bool {
 	return false
 }
 
-// Resize changes the number of workers in the pool
-// If n > current, new workers are started immediately
-// If n < current, excess workers are stopped immediately
-// Jobs are cancelled in reverse order (most recently added jobs cancelled first)
+// Resize changes the number of workers in the pool. Lowering it never cancels
+// a running job: surplus workers stop once they are free.
 func (p *WorkerPool) Resize(n int) {
 	if n < 1 {
 		n = 1
@@ -189,67 +193,35 @@ func (p *WorkerPool) Resize(n int) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	current := len(p.workers)
-
-	if n > current {
-		// Add workers
-		for i := current; i < n; i++ {
-			worker := p.createWorker()
-			worker.Start(p.ctx)
-			p.workers = append(p.workers, worker)
+	var active, retiring []*Worker
+	for _, w := range p.workers {
+		if w.retiring.Load() {
+			retiring = append(retiring, w)
+		} else {
+			active = append(active, w)
 		}
-	} else if n < current {
-		// Remove excess workers immediately
-		// Cancel jobs in reverse order (most recently added jobs first)
-		workersToStop := current - n
+	}
 
-		// First, collect all running jobs and their workers
-		type runningJob struct {
-			worker *Worker
-			jobID  string
-		}
-		var runningJobs []runningJob
+	// Raising the number first keeps the workers that were about to leave.
+	for ; len(active) < n && len(retiring) > 0; retiring = retiring[1:] {
+		retiring[0].retiring.Store(false)
+		active = append(active, retiring[0])
+	}
+	for i := len(active); i < n; i++ {
+		worker := p.createWorker()
+		worker.Start(p.ctx)
+		p.workers = append(p.workers, worker)
+	}
 
-		for _, w := range p.workers {
-			w.currentJobMu.Lock()
-			if w.currentJob != nil {
-				runningJobs = append(runningJobs, runningJob{
-					worker: w,
-					jobID:  w.currentJob.ID,
-				})
+	// Retire idle workers first, then the most recently added busy ones.
+	surplus := len(active) - n
+	for _, wantBusy := range []bool{false, true} {
+		for i := len(active) - 1; i >= 0 && surplus > 0; i-- {
+			w := active[i]
+			if !w.retiring.Load() && w.busy() == wantBusy {
+				w.retiring.Store(true)
+				surplus--
 			}
-			w.currentJobMu.Unlock()
-		}
-
-		// Sort running jobs by job ID descending (newest first)
-		// Job IDs are timestamp-based, so lexicographically larger = more recent
-		sort.Slice(runningJobs, func(i, j int) bool {
-			return runningJobs[i].jobID > runningJobs[j].jobID
-		})
-
-		// Cancel jobs starting from most recent
-		cancelled := 0
-		for _, rj := range runningJobs {
-			if cancelled >= workersToStop {
-				break
-			}
-			rj.worker.CancelAndStop()
-
-			// Remove this worker from the pool
-			for j, w := range p.workers {
-				if w == rj.worker {
-					p.workers = append(p.workers[:j], p.workers[j+1:]...)
-					break
-				}
-			}
-			cancelled++
-		}
-
-		// If we still need to remove more workers (idle ones), remove from end
-		for len(p.workers) > n {
-			w := p.workers[len(p.workers)-1]
-			p.workers = p.workers[:len(p.workers)-1]
-			w.CancelAndStop()
 		}
 	}
 
@@ -257,11 +229,37 @@ func (p *WorkerPool) Resize(n int) {
 	p.cfg.Workers = n
 }
 
-// WorkerCount returns the current number of workers
+// WorkerCount returns the number of workers that will keep taking jobs
 func (p *WorkerPool) WorkerCount() int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return len(p.workers)
+
+	count := 0
+	for _, w := range p.workers {
+		if !w.retiring.Load() {
+			count++
+		}
+	}
+	return count
+}
+
+// remove drops a retiring worker, unless a later resize wants it again.
+func (p *WorkerPool) remove(worker *Worker) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	if !worker.retiring.Load() {
+		return false
+	}
+	p.workers = slices.DeleteFunc(p.workers, func(w *Worker) bool { return w == worker })
+	worker.cancel()
+	return true
+}
+
+func (w *Worker) busy() bool {
+	w.currentJobMu.Lock()
+	defer w.currentJobMu.Unlock()
+	return w.currentJob != nil
 }
 
 // Start starts the worker's processing loop
@@ -287,6 +285,10 @@ func (w *Worker) run() {
 		case <-w.ctx.Done():
 			return
 		default:
+			if w.retiring.Load() && w.leave != nil && w.leave() {
+				return
+			}
+
 			if !w.isScheduleAllowed() {
 				select {
 				case <-w.ctx.Done():
@@ -603,19 +605,6 @@ func (w *Worker) IsCurrentJobPaused(jobID string) bool {
 		return w.transcoder.IsPaused()
 	}
 	return false
-}
-
-// CancelAndStop cancels any current job and stops the worker immediately
-func (w *Worker) CancelAndStop() {
-	// First cancel any running job
-	w.currentJobMu.Lock()
-	if w.jobCancel != nil {
-		w.jobCancel()
-	}
-	w.currentJobMu.Unlock()
-
-	// Then stop the worker
-	w.Stop()
 }
 
 // formatDuration formats a duration as a human-readable string
