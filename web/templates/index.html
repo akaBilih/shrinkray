@@ -621,9 +621,9 @@
             justify-content: center;
             align-self: stretch;
             flex-shrink: 0;
-            width: 48px;
+            width: 52px;
             min-height: 44px;
-            margin: -12px -8px -12px -16px;
+            margin: -12px -8px -12px -20px; /* reach the row edge */
         }
 
         label.file-check {
@@ -2003,6 +2003,12 @@
             border-radius: 999px;
         }
 
+        .queue-eta {
+            font-weight: 400;
+            color: var(--text-secondary);
+            font-variant-numeric: tabular-nums;
+        }
+
         /* Loading State */
         .loading {
             display: flex;
@@ -2955,6 +2961,8 @@
                                 <select id="file-filter" onchange="updateFileFilter(this.value)">
                                     <option value="all">All items</option>
                                     <option value="workable">Folders + workable videos</option>
+                                    <option value="unprocessed">Not processed yet</option>
+                                    <option value="processed">Already processed</option>
                                 </select>
                             </label>
                             <label class="toggle" id="hide-empty-folders-container" style="display: none;">
@@ -3048,6 +3056,7 @@
                         <div class="queued-title" role="button" tabindex="0" aria-expanded="true" aria-controls="queue-list" onclick="toggleQueuedSection()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleQueuedSection()}">
                             <span>Queued</span>
                             <span class="queued-count" id="queued-count">0</span>
+                            <span class="queue-eta" id="queue-eta" title="Predicted from the speed of this and earlier encodes"></span>
                             <svg class="completed-toggle expanded queued-toggle" id="queued-toggle" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                 <polyline points="6 9 12 15 18 9"></polyline>
                             </svg>
@@ -4545,6 +4554,17 @@
         }
 
         function filterFileEntries(entries) {
+            if (fileListState.filter === 'unprocessed') {
+                // Folders stay while they hold something left to do.
+                return entries.filter(entry => entry.is_dir
+                    ? (entry.file_count || 0) > 0 && !isEntryFullyProcessed(entry)
+                    : entry.video_info && !entry.processed);
+            }
+            if (fileListState.filter === 'processed') {
+                return entries.filter(entry => entry.is_dir
+                    ? (entry.processed_count || 0) > 0
+                    : !!entry.processed);
+            }
             if (fileListState.filter === 'workable') {
                 return entries.filter(entry => {
                     if (entry.is_dir) {
@@ -4568,8 +4588,8 @@
         }
 
         function selectedElsewhere() {
-            const here = (currentPath || '').replace(/\/+$/, '');
-            return Array.from(selectedPaths).filter(path => parentPath(path) !== here).length;
+            const shown = new Set(Array.from(document.querySelectorAll('#file-list .file-item'), row => row.dataset.path));
+            return Array.from(selectedPaths).filter(path => !shown.has(path)).length;
         }
 
         // Expected saving of each listed entry with the selected preset.
@@ -4669,6 +4689,7 @@
                 header.classList.add('hidden');
                 selectAllCheckbox.checked = false;
                 selectAllCheckbox.indeterminate = false;
+                updateButtons();
                 return;
             }
 
@@ -4930,7 +4951,7 @@
                 clear.textContent = 'Clear';
                 clear.onclick = clearSelections;
                 summary.replaceChildren(
-                    `${selectedPaths.size} selected${elsewhere ? ` (${elsewhere} in other folders)` : ''} `,
+                    `${selectedPaths.size} selected${elsewhere ? ` (${elsewhere} not shown)` : ''} `,
                     clear);
             } else {
                 summary.textContent = '';
@@ -5007,7 +5028,7 @@
             if (files) parts.push(`${files} file${files > 1 ? 's' : ''}`);
             if (folders) parts.push(`${folders} folder${folders > 1 ? 's' : ''}`);
             const elsewhere = selectedElsewhere();
-            if (elsewhere) parts.push(`(${elsewhere} selected in other folders)`);
+            if (elsewhere) parts.push(`(${elsewhere} of them not shown here)`);
             return confirmModalChoice(
                 'Delete originals?',
                 `You are about to transcode ${parts.join(' and ').replace(' and (', ' (')}. Each original is permanently deleted once its transcode succeeds. To keep them, cancel and change "Original files" in Settings.`,
@@ -5270,12 +5291,49 @@
                     items.push(item(name, `${formatBytes(disk.total - disk.used)} free of ${formatBytes(disk.total)}`, disk.used, disk.total));
                 }
             }
-            items.push(item('Jobs', `${data.running} of ${data.workers} running`, data.running, data.workers));
+            items.push(item('Jobs', `${data.running} of ${data.workers} running${queueTimeLeft ? ` · ${queueTimeLeft}` : ''}`, data.running, data.workers));
             bar.replaceChildren(...items);
             bar.hidden = false;
         }
         loadResources();
         setInterval(loadResources, 3000);
+
+        function formatSpan(seconds) {
+            if (seconds < 60) return 'under 1 min';
+            const minutes = Math.round(seconds / 60);
+            const days = Math.floor(minutes / 1440), hours = Math.floor(minutes / 60) % 24;
+            if (days) return `${days}d ${hours}h`;
+            return hours ? `${hours}h ${minutes % 60}m` : `${minutes}m`;
+        }
+
+        // When will the queue be done?
+        let queueTimeLeft = ''; // short form, for the resource bar
+        async function loadQueueETA() {
+            const el = document.getElementById('queue-eta');
+            if (document.hidden) return;
+            try {
+                const resp = await fetch('/api/queue/eta');
+                if (!resp.ok) return;
+                const eta = await resp.json();
+                queueTimeLeft = eta.jobs && eta.unknown < eta.jobs ? `≈ ${formatSpan(eta.seconds)} left` : '';
+                if (!eta.jobs) {
+                    el.textContent = '';
+                } else if (eta.unknown >= eta.jobs) {
+                    el.textContent = 'time left: calculating…';
+                } else {
+                    const end = new Date(Date.now() + eta.seconds * 1000);
+                    const sameDay = end.toDateString() === new Date().toDateString();
+                    const when = end.toLocaleString([], sameDay
+                        ? { hour: '2-digit', minute: '2-digit' }
+                        : { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+                    el.textContent = `≈ ${formatSpan(eta.seconds)} left, until ${when}`;
+                }
+            } catch (err) {
+                console.error('Queue ETA error:', err);
+            }
+        }
+        loadQueueETA();
+        setInterval(loadQueueETA, 10000);
 
         function closeLog() {
             clearInterval(logTimer);

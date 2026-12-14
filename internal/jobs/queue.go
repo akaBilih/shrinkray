@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gwlsn/shrinkray/internal/estimate"
 	"github.com/gwlsn/shrinkray/internal/ffmpeg"
 )
 
@@ -24,6 +25,7 @@ type Queue struct {
 	processedPaths map[string]time.Time // All successfully processed input paths
 	markedPaths    map[string]time.Time // Paths the user marked as processed by hand
 	calibration    map[string][]float64 // Real against estimated output size, by preset and encoder
+	rates          map[string][]float64 // Encoding speed of finished jobs, by preset and encoder
 	totalSaved     int64                // Total bytes saved across completed job history
 
 	// Subscribers for job events
@@ -77,6 +79,7 @@ type persistenceData struct {
 	ProcessedPaths map[string]time.Time `json:"processed_paths"` // no omitempty: {} means cleared
 	MarkedPaths    map[string]time.Time `json:"marked_paths,omitempty"`
 	Calibration    map[string][]float64 `json:"calibration,omitempty"`
+	Rates          map[string][]float64 `json:"rates,omitempty"`
 	TotalSaved     *int64               `json:"total_saved,omitempty"`
 }
 
@@ -102,6 +105,7 @@ func (q *Queue) load() error {
 	}
 	q.order = pd.Order
 	q.calibration = pd.Calibration
+	q.rates = pd.Rates
 	if pd.MarkedPaths != nil {
 		q.markedPaths = pd.MarkedPaths
 	}
@@ -166,6 +170,7 @@ func (q *Queue) save() error {
 		ProcessedPaths: processedCopy,
 		MarkedPaths:    maps.Clone(q.markedPaths),
 		Calibration:    maps.Clone(q.calibration),
+		Rates:          maps.Clone(q.rates),
 		TotalSaved:     &totalSaved,
 	}
 
@@ -255,6 +260,7 @@ func (q *Queue) saveSnapshot() error {
 		ProcessedPaths: processedCopy,
 		MarkedPaths:    maps.Clone(q.markedPaths),
 		Calibration:    maps.Clone(q.calibration),
+		Rates:          maps.Clone(q.rates),
 		TotalSaved:     &totalSaved,
 	}
 
@@ -1419,6 +1425,36 @@ func (q *Queue) Calibration(key string) float64 {
 	return ratios[len(ratios)/2]
 }
 
+// RecordRate remembers how fast a finished job was encoded.
+func (q *Queue) RecordRate(key string, rate float64) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	if q.rates == nil {
+		q.rates = make(map[string][]float64)
+	}
+	rates := append(slices.Clone(q.rates[key]), rate)
+	if len(rates) > calibrationSamples {
+		rates = rates[len(rates)-calibrationSamples:]
+	}
+	q.rates[key] = rates
+	if err := q.save(); err != nil {
+		log.Printf("[queue] Warning: failed to persist queue: %v", err)
+	}
+}
+
+// Rate returns the median encoding speed for a preset, 0 when unknown.
+func (q *Queue) Rate(key string) float64 {
+	q.mu.RLock()
+	defer q.mu.RUnlock()
+
+	rates := slices.Sorted(slices.Values(q.rates[key]))
+	if len(rates) == 0 {
+		return 0
+	}
+	return rates[len(rates)/2]
+}
+
 // SkipReason says why a preset would not transcode a file, or nothing.
 func SkipReason(probe *ffmpeg.ProbeResult, preset *ffmpeg.Preset) string {
 	return checkSkipReason(probe, preset)
@@ -1426,11 +1462,12 @@ func SkipReason(probe *ffmpeg.ProbeResult, preset *ffmpeg.Preset) string {
 
 // checkSkipReason returns an error message if the file should be skipped, empty string otherwise.
 func checkSkipReason(probe *ffmpeg.ProbeResult, preset *ffmpeg.Preset) string {
-	// Downscale presets only care about resolution: a larger file is worth
-	// transcoding even if it already uses the target codec.
+	// Downscale presets transcode anything larger than their frame, and smaller
+	// files too when that can still save space. Nothing is ever upscaled.
 	if preset.MaxHeight > 0 {
-		if probe.Height <= preset.MaxHeight && probe.Width <= ffmpeg.MaxWidth(preset.MaxHeight) {
-			return fmt.Sprintf("File is already %dp or smaller", preset.MaxHeight)
+		fits := probe.Height <= preset.MaxHeight && probe.Width <= ffmpeg.MaxWidth(preset.MaxHeight)
+		if fits && !estimate.Worthwhile(probe, preset) {
+			return fmt.Sprintf("File is already %dp or smaller and compact, little to gain", preset.MaxHeight)
 		}
 		return ""
 	}

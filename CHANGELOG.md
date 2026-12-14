@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-14
+
+### Added
+- The queue shows how long it has left and when it should finish
+
+### Changed
+- The 1080p and 720p presets no longer skip smaller files that can still save
+  space: anything not yet HEVC or AV1, and heavy HEVC or AV1. Nothing is upscaled
+
+### Added
+- Filters to show only what is not processed yet, or only what already is
+
+### Fixed
+- Clicking just left of a selection tick no longer opens the folder
+
 ## [1.6.1] - 2026-12-14
 
 ### Changed
