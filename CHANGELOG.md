@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-14
+
+### Added
+- Statistics view (the Stats button, or the "Space saved" card): space saved and files processed over 30 days, 12 weeks or 12 months, savings by original codec, average reduction and encoding speed. The daily figures are kept when the queue history is cleared.
+
 ## [1.8.0] - 2026-12-14
 
 ### Added
