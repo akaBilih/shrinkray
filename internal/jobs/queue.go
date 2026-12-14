@@ -27,6 +27,7 @@ type Queue struct {
 	calibration    map[string][]float64 // Real against estimated output size, by preset and encoder
 	rates          map[string][]float64 // Encoding speed of finished jobs, by preset and encoder
 	totalSaved     int64                // Total bytes saved across completed job history
+	override       *ScheduleOverride    // Set while the schedule window is ignored
 
 	// Subscribers for job events
 	subsMu      sync.RWMutex
@@ -81,6 +82,7 @@ type persistenceData struct {
 	Calibration    map[string][]float64 `json:"calibration,omitempty"`
 	Rates          map[string][]float64 `json:"rates,omitempty"`
 	TotalSaved     *int64               `json:"total_saved,omitempty"`
+	Override       *ScheduleOverride    `json:"schedule_override,omitempty"`
 }
 
 // load reads the queue from disk
@@ -106,6 +108,7 @@ func (q *Queue) load() error {
 	q.order = pd.Order
 	q.calibration = pd.Calibration
 	q.rates = pd.Rates
+	q.override = pd.Override
 	if pd.MarkedPaths != nil {
 		q.markedPaths = pd.MarkedPaths
 	}
@@ -172,6 +175,7 @@ func (q *Queue) save() error {
 		Calibration:    maps.Clone(q.calibration),
 		Rates:          maps.Clone(q.rates),
 		TotalSaved:     &totalSaved,
+		Override:       q.override,
 	}
 
 	// Do the actual I/O (this is still blocking, but data is copied)
@@ -262,6 +266,7 @@ func (q *Queue) saveSnapshot() error {
 		Calibration:    maps.Clone(q.calibration),
 		Rates:          maps.Clone(q.rates),
 		TotalSaved:     &totalSaved,
+		Override:       q.override,
 	}
 
 	return q.writeToFile(pd)

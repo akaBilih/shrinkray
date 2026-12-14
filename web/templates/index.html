@@ -2007,6 +2007,38 @@
             flex-wrap: wrap;
         }
 
+        .window-override {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 12px;
+            font-size: 0.8125rem;
+            color: var(--text-secondary);
+        }
+
+        .window-override[hidden],
+        .window-override [hidden] {
+            display: none;
+        }
+
+        .window-override input {
+            font: inherit;
+            padding: 6px 8px;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+        }
+
+        .window-override-error {
+            color: var(--error);
+        }
+
+        .schedule-status.ignored {
+            text-decoration: line-through;
+        }
+
         .queue-eta {
             font-weight: 400;
             color: var(--text-secondary);
@@ -3056,6 +3088,19 @@
                         </button>
                     </div>
                     <div class="panel-body queue-panel-content" id="queue-panel-content">
+                        <div class="window-override" id="window-override" hidden>
+                            <label for="window-override-mode">Ignore window until</label>
+                            <select class="setting-select" id="window-override-mode" onchange="changeWindowOverride()" title="Start jobs outside the scheduled hours">
+                                <option value="">Not ignored</option>
+                                <option value="queue">Queue is finished</option>
+                                <option value="date">Date and time…</option>
+                            </select>
+                            <span id="window-override-date" hidden>
+                                <input type="datetime-local" id="window-override-until" aria-label="Ignore window until this date and time" oninput="windowOverrideDraft = true">
+                                <button class="btn btn-secondary btn-sm" type="button" onclick="applyWindowDate()">Set</button>
+                            </span>
+                            <span class="window-override-error" id="window-override-error" role="alert"></span>
+                        </div>
                         <!-- Queue List -->
                         <div class="queued-title" role="button" tabindex="0" aria-expanded="true" aria-controls="queue-list" onclick="toggleQueuedSection()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleQueuedSection()}">
                             <span>Queued</span>
@@ -5322,6 +5367,72 @@
             return `${day}, ${time}`;
         }
 
+        // Ignoring the schedule window for a while
+        let windowOverrideDraft = false; // a date being picked, not yet set
+
+        // The value a datetime-local field takes, in the browser's time zone.
+        function localInputValue(date) {
+            return new Date(date - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+        }
+
+        function showWindowOverride(eta) {
+            const override = eta.schedule_override;
+            document.getElementById('schedule-status').classList.toggle('ignored', !!override);
+            document.getElementById('window-override').hidden = !eta.scheduled;
+            const mode = document.getElementById('window-override-mode');
+            mode.querySelector('[value="queue"]').disabled = !eta.jobs;
+            if (windowOverrideDraft || document.activeElement === mode) return;
+            mode.value = !override ? '' : override.until_empty ? 'queue' : 'date';
+            document.getElementById('window-override-date').hidden = mode.value !== 'date';
+            if (override && override.until) {
+                document.getElementById('window-override-until').value = localInputValue(new Date(override.until));
+            }
+        }
+
+        function changeWindowOverride() {
+            const mode = document.getElementById('window-override-mode');
+            const until = document.getElementById('window-override-until');
+            windowOverrideDraft = mode.value === 'date';
+            document.getElementById('window-override-date').hidden = !windowOverrideDraft;
+            document.getElementById('window-override-error').textContent = '';
+            mode.blur();
+            if (windowOverrideDraft) {
+                const soon = new Date(Date.now() + 8 * 3600000);
+                soon.setMinutes(0, 0, 0);
+                until.min = localInputValue(new Date());
+                until.value = localInputValue(soon);
+            } else {
+                saveWindowOverride(mode.value ? { until_empty: true } : null);
+            }
+        }
+
+        function applyWindowDate() {
+            const date = new Date(document.getElementById('window-override-until').value);
+            if (isNaN(date)) {
+                document.getElementById('window-override-error').textContent = 'Pick a date and time';
+                return;
+            }
+            saveWindowOverride({ until: date.toISOString() });
+        }
+
+        async function saveWindowOverride(override) {
+            const error = document.getElementById('window-override-error');
+            error.textContent = '';
+            try {
+                const resp = await fetch('/api/schedule/override', override
+                    ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(override) }
+                    : { method: 'DELETE' });
+                if (!resp.ok) {
+                    const data = await resp.json();
+                    throw new Error(data.error || 'Failed to update');
+                }
+                windowOverrideDraft = false;
+            } catch (err) {
+                error.textContent = err.message;
+            }
+            loadQueueETA();
+        }
+
         // When will the queue be done?
         let queueTimeLeft = ''; // short form, for the resource bar
         async function loadQueueETA() {
@@ -5331,6 +5442,7 @@
                 const resp = await fetch('/api/queue/eta');
                 if (!resp.ok) return;
                 const eta = await resp.json();
+                showWindowOverride(eta);
                 const timed = eta.jobs && eta.unknown < eta.jobs && eta.finish_at;
                 queueTimeLeft = timed ? `≈ ${formatSpan(eta.seconds)} left` : '';
                 if (!eta.jobs) {
@@ -7301,6 +7413,7 @@
                 statusEl.textContent = 'Settings saved';
                 statusEl.className = 'settings-status';
                 setTimeout(() => { statusEl.textContent = ''; }, 2000);
+                loadQueueETA();
             } catch (err) {
                 statusEl.textContent = `Error: ${err.message}`;
                 statusEl.className = 'settings-status error';

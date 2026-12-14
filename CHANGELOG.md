@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-14
+
+### Added
+- "Ignore window until" above the queue: start jobs outside the scheduled hours until the queue is finished, or until a chosen date and time. It survives restarts, and jobs already running when it ends are left to finish.
+
 ## [1.7.1] - 2026-12-14
 
 ### Fixed
