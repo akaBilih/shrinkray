@@ -25,6 +25,8 @@ type Entry struct {
 	FileCount      int                 `json:"file_count,omitempty"` // For directories: number of video files
 	TotalSize      int64               `json:"total_size,omitempty"` // For directories: total size of video files
 	Processed      bool                `json:"processed,omitempty"`  // For video files: true if already processed
+	Marked         bool                `json:"marked,omitempty"`     // For video files: marked by hand
+	MarkedCount    int                 `json:"marked_count"`         // For directories: number of marked files
 	ProcessedCount int                 `json:"processed_count"`      // For directories: number of processed video files
 	Pending        bool                `json:"pending,omitempty"`    // True if queued for processing
 }

@@ -4539,7 +4539,6 @@
                 } else if (isFullyProcessed) {
                     statusTags.push('<span class="processed-tag">Processed</span>');
                 }
-                const statusTag = statusTags.join('');
                 const videoInfoButton = isVideo
                     ? `<button class="btn btn-secondary btn-sm file-action-btn" data-path="${escapeHtml(entry.path)}" onclick="handleVideoInfoClick(event, this)" title="Video info" aria-label="Video info">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -4549,10 +4548,15 @@
                         </svg>
                     </button>`
                     : '';
-                const canMarkProcessed = isSelectable && !isFullyProcessed;
+                const isMarked = isEntryMarked(entry);
+                if (isMarked) {
+                    statusTags.push('<span class="queued-tag">Marked</span>');
+                }
+                const canMarkProcessed = isSelectable && !isMarked;
                 const markProcessedButton = canMarkProcessed
-                    ? `<button class="btn btn-secondary btn-sm file-action-btn" data-path="${escapeHtml(entry.path)}" onclick="handleMarkProcessedClick(event, this)">Mark Processed</button>`
+                    ? `<button class="btn btn-secondary btn-sm file-action-btn" data-path="${escapeHtml(entry.path)}" title="Marks survive clearing the history" onclick="handleMarkProcessedClick(event, this)">${isFullyProcessed ? 'Keep Mark' : 'Mark Processed'}</button>`
                     : '';
+                const statusTag = statusTags.join('');
                 const isSelected = selectedPaths.has(entry.path);
                 return `<li class="file-item${isSelected ? ' selected' : ''}" data-path="${escapeHtml(entry.path)}" data-is-dir="${entry.is_dir}" onclick="handleFileClick(this, event)">
                     ${isSelectable ? `<input type="checkbox" class="file-checkbox" onclick="handleCheckbox(this, event)" data-path="${escapeHtml(entry.path)}"${isSelected ? ' checked' : ''}>` : '<div style="width: 18px"></div>'}
@@ -4763,6 +4767,16 @@
                 return count > 0 && processed === count;
             }
             return !!entry.processed;
+        }
+
+        // Marked by hand: survives clearing the history.
+        function isEntryMarked(entry) {
+            if (!entry) return false;
+            if (entry.is_dir) {
+                const count = entry.file_count || 0;
+                return count > 0 && (entry.marked_count || 0) >= count;
+            }
+            return !!entry.marked;
         }
 
         function clearSelections() {
@@ -5187,15 +5201,15 @@
             const entryMap = new Map((fileListEntries || []).map(entry => [entry.path, entry]));
             const selectedPathList = Array.from(selectedPaths);
             const selectedEntries = selectedPathList.map(path => entryMap.get(path)).filter(Boolean);
-            const processedPaths = new Set(selectedEntries.filter(isEntryFullyProcessed).map(entry => entry.path));
-            const unprocessedPaths = selectedPathList.filter(path => !processedPaths.has(path));
+            const markedPaths = new Set(selectedEntries.filter(isEntryMarked).map(entry => entry.path));
+            const unmarkedPaths = selectedPathList.filter(path => !markedPaths.has(path));
 
-            if (unprocessedPaths.length === 0) {
+            if (unmarkedPaths.length === 0) {
                 alert('Selected items are already marked as processed.');
                 return;
             }
 
-            await markPathsProcessed(unprocessedPaths, includeSubfolders);
+            await markPathsProcessed(unmarkedPaths, includeSubfolders);
             clearSelections();
         }
 
@@ -7201,7 +7215,7 @@
 
         function clearProcessedHistory() {
             return forgetProcessed('/api/processed/clear', 'history', count =>
-                `Forget ${count} converted files?\n\nSelecting their folders will queue them again, and a different preset would re-encode them and lose quality. Files you marked by hand stay marked.`);
+                `Forget ${count} converted files?\n\nSelecting their folders will queue them again, and a different preset would re-encode them and lose quality. Only files tagged Marked stay as they are; use Keep Mark first on any other you want to protect.`);
         }
 
         function clearMarks() {
