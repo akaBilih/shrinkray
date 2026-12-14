@@ -65,6 +65,7 @@ func NewRouter(h *Handler, staticFS embed.FS, debugMode bool, authMiddleware *au
 	mux.Handle("PUT /api/config", wrap(http.HandlerFunc(h.UpdateConfig)))
 
 	mux.Handle("GET /api/stats", wrap(http.HandlerFunc(h.Stats)))
+	mux.Handle("GET /api/stats/history", wrap(http.HandlerFunc(h.StatsHistory)))
 	mux.Handle("GET /api/summary", wrap(http.HandlerFunc(h.Summary)))
 	mux.Handle("GET /api/logs", wrap(http.HandlerFunc(h.ServerLog)))
 	mux.Handle("GET /api/queue/eta", wrap(http.HandlerFunc(h.QueueETA)))
@@ -192,6 +193,7 @@ func NewRouterWithoutStatic(h *Handler, authMiddleware *auth.Middleware) *http.S
 	mux.Handle("PUT /api/config", wrap(http.HandlerFunc(h.UpdateConfig)))
 
 	mux.Handle("GET /api/stats", wrap(http.HandlerFunc(h.Stats)))
+	mux.Handle("GET /api/stats/history", wrap(http.HandlerFunc(h.StatsHistory)))
 	mux.Handle("GET /api/summary", wrap(http.HandlerFunc(h.Summary)))
 	mux.Handle("GET /api/logs", wrap(http.HandlerFunc(h.ServerLog)))
 	mux.Handle("GET /api/queue/eta", wrap(http.HandlerFunc(h.QueueETA)))

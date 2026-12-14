@@ -8,6 +8,15 @@ import (
 	"github.com/gwlsn/shrinkray/internal/jobs"
 )
 
+// StatsHistory handles GET /api/stats/history: the figures behind the charts.
+func (h *Handler) StatsHistory(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"days":        h.queue.History(),
+		"today":       time.Now().Format("2006-01-02"),
+		"total_saved": h.queue.Stats().TotalSaved,
+	})
+}
+
 // Summary handles GET /api/summary: what someone who rarely opens the page
 // needs to know.
 func (h *Handler) Summary(w http.ResponseWriter, r *http.Request) {

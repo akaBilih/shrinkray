@@ -28,6 +28,7 @@ type Queue struct {
 	rates          map[string][]float64 // Encoding speed of finished jobs, by preset and encoder
 	totalSaved     int64                // Total bytes saved across completed job history
 	override       *ScheduleOverride    // Set while the schedule window is ignored
+	history        map[string]*DayStats // What finished, added up by day
 
 	// Subscribers for job events
 	subsMu      sync.RWMutex
@@ -83,6 +84,7 @@ type persistenceData struct {
 	Rates          map[string][]float64 `json:"rates,omitempty"`
 	TotalSaved     *int64               `json:"total_saved,omitempty"`
 	Override       *ScheduleOverride    `json:"schedule_override,omitempty"`
+	History        map[string]*DayStats `json:"history,omitempty"`
 }
 
 // load reads the queue from disk
@@ -132,6 +134,17 @@ func (q *Queue) load() error {
 		}
 	}
 
+	// Queue files from before the statistics: start them from the jobs still
+	// listed.
+	q.history = pd.History
+	if q.history == nil {
+		for _, job := range q.jobs {
+			if !job.CompletedAt.IsZero() {
+				q.recordStatsLocked(job)
+			}
+		}
+	}
+
 	// Reset any running jobs to pending (they were interrupted)
 	for _, job := range q.jobs {
 		if job.Status == StatusRunning {
@@ -176,6 +189,7 @@ func (q *Queue) save() error {
 		Rates:          maps.Clone(q.rates),
 		TotalSaved:     &totalSaved,
 		Override:       q.override,
+		History:        q.history,
 	}
 
 	// Do the actual I/O (this is still blocking, but data is copied)
@@ -267,6 +281,7 @@ func (q *Queue) saveSnapshot() error {
 		Rates:          maps.Clone(q.rates),
 		TotalSaved:     &totalSaved,
 		Override:       q.override,
+		History:        q.history,
 	}
 
 	return q.writeToFile(pd)
@@ -755,6 +770,7 @@ func (q *Queue) CompleteJob(id string, outputPath string, outputSize int64) erro
 		q.totalSaved += job.SpaceSaved - previousSaved
 	} else {
 		q.totalSaved += job.SpaceSaved
+		q.recordStatsLocked(job)
 	}
 
 	if err := q.save(); err != nil {
@@ -940,10 +956,14 @@ func (q *Queue) FailJobWithDetails(id string, errMsg string, details *FailJobDet
 		return fmt.Errorf("job not found: %s", id)
 	}
 
+	alreadyFailed := job.Status == StatusFailed
 	job.Status = StatusFailed
 	job.Error = errMsg
 	job.CompletedAt = time.Now()
 	job.TempPath = "" // Clear temp path
+	if !alreadyFailed {
+		q.recordStatsLocked(job)
+	}
 
 	// Add diagnostic details if provided
 	if details != nil {
@@ -1002,6 +1022,7 @@ func (q *Queue) NoGainJob(id string, reason string) error {
 	job.Error = reason
 	job.CompletedAt = time.Now()
 	job.TempPath = ""
+	q.recordStatsLocked(job)
 
 	if err := q.save(); err != nil {
 		log.Printf("[queue] Warning: failed to persist queue: %v", err)

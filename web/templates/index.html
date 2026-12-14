@@ -257,6 +257,15 @@
 
         .glance-card.attention .glance-value { color: var(--error); }
 
+        button.glance-card {
+            font: inherit;
+            color: inherit;
+            text-align: left;
+            cursor: pointer;
+        }
+
+        button.glance-card:hover { border-color: var(--accent); }
+
         .main {
             flex: 1;
             min-height: 0;
@@ -1891,6 +1900,108 @@
             max-width: none;
         }
 
+        #stats-modal .modal {
+            width: min(900px, 94vw);
+            max-width: none;
+            max-height: 90vh;
+            padding: 0;
+            display: flex;
+            flex-direction: column;
+            --chart-encoded: #2563EB;
+            --chart-nogain: #D97706;
+            --chart-failed: #DC2626;
+        }
+
+        [data-theme="dark"] #stats-modal .modal {
+            --chart-encoded: #3B82F6;
+            --chart-failed: #EF4444;
+        }
+
+        .stats-body {
+            overflow-y: auto;
+            padding: 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        /* No room in a phone header: the Space saved card opens the charts */
+        @media (max-width: 600px) {
+            #stats-button { display: none; }
+        }
+
+        #stats-content { display: flex; flex-direction: column; gap: 20px; }
+        .stats-ranges { display: flex; gap: 8px; flex-wrap: wrap; }
+        .stats-ranges [aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+
+        .stats-tiles {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 8px;
+        }
+
+        .stats-title { font-weight: 600; margin-bottom: 8px; }
+
+        .stats-note, .stats-legend, .chart-axis, .chart-max {
+            color: var(--text-secondary);
+            font-size: 0.75rem;
+        }
+
+        .stats-legend { display: flex; gap: 12px; margin-bottom: 8px; }
+        .stats-legend span::before {
+            content: '';
+            display: inline-block;
+            width: 10px;
+            height: 10px;
+            border-radius: 2px;
+            margin-right: 6px;
+            background: var(--key);
+        }
+
+        .chart-plot {
+            display: flex;
+            align-items: flex-end;
+            gap: 2px;
+            height: 140px;
+            border-top: 1px dashed var(--border);
+            border-bottom: 1px solid var(--border);
+        }
+
+        .chart-column {
+            flex: 1;
+            min-width: 0;
+            height: 100%;
+            display: flex;
+            flex-direction: column-reverse;
+            align-items: center;
+            gap: 2px;
+        }
+
+        .chart-column:hover, .chart-column:focus-visible { background: var(--border); outline: none; }
+
+        .chart-bar { width: 100%; max-width: 24px; flex-shrink: 0; }
+        .chart-bar:last-child { border-radius: 4px 4px 0 0; }
+
+        .chart-axis { display: flex; justify-content: space-between; margin-top: 4px; }
+
+        .chart-readout { min-height: 1.4em; font-size: 0.8125rem; margin-top: 4px; }
+
+        .codec-row {
+            display: grid;
+            grid-template-columns: 90px 1fr 90px;
+            gap: 8px;
+            align-items: center;
+            font-size: 0.8125rem;
+            margin-bottom: 6px;
+        }
+
+        .codec-track div { height: 12px; border-radius: 0 4px 4px 0; background: var(--chart-encoded); }
+        .codec-value { text-align: right; font-variant-numeric: tabular-nums; }
+
+        .stats-table { width: 100%; border-collapse: collapse; font-size: 0.8125rem; margin-top: 8px; }
+        .stats-table th, .stats-table td { padding: 4px 8px; text-align: right; border-bottom: 1px solid var(--border); }
+        .stats-table th:first-child, .stats-table td:first-child { text-align: left; }
+
         .log-toolbar {
             display: flex;
             align-items: center;
@@ -2918,6 +3029,7 @@
                 </div>
             </div>
             <div class="header-right">
+                <button class="btn btn-secondary btn-sm" type="button" id="stats-button" onclick="openStats()" aria-label="Show statistics">Stats</button>
                 <button class="btn btn-secondary btn-sm" type="button" onclick="openLog()" aria-label="Show server log">Logs</button>
                 <button class="menu-btn" id="theme-toggle" onclick="toggleTheme()" title="Toggle dark mode">
                     <!-- Sun icon (shown in dark mode) -->
@@ -3533,6 +3645,23 @@
                 <button class="btn btn-secondary btn-sm" type="button" onclick="closeLog()" aria-label="Close log">Close</button>
             </div>
             <pre class="log-text" id="log-text" tabindex="0"></pre>
+        </div>
+    </div>
+
+    <div id="stats-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="stats-modal-title" onclick="if (event.target === this) closeStats()">
+        <div class="modal">
+            <div class="log-toolbar">
+                <span id="stats-modal-title">Statistics</span>
+                <button class="btn btn-secondary btn-sm" type="button" onclick="closeStats()" aria-label="Close statistics">Close</button>
+            </div>
+            <div class="stats-body">
+                <div class="stats-ranges" role="group" aria-label="Period">
+                    <button class="btn btn-secondary btn-sm" type="button" data-range="days" aria-pressed="true" onclick="setStatsRange('days')">30 days</button>
+                    <button class="btn btn-secondary btn-sm" type="button" data-range="weeks" aria-pressed="false" onclick="setStatsRange('weeks')">12 weeks</button>
+                    <button class="btn btn-secondary btn-sm" type="button" data-range="months" aria-pressed="false" onclick="setStatsRange('months')">12 months</button>
+                </div>
+                <div id="stats-content"></div>
+            </div>
         </div>
     </div>
 
@@ -7779,6 +7908,203 @@
             return `${Math.floor(minutes / 1440)} days ago`;
         }
 
+        // Charts of what has been encoded
+        let statsData = null;
+        let statsRange = 'days';
+
+        function el(tag, className, text) {
+            const node = document.createElement(tag);
+            if (className) node.className = className;
+            if (text !== undefined) node.textContent = text;
+            return node;
+        }
+
+        async function openStats() {
+            const content = document.getElementById('stats-content');
+            content.replaceChildren(el('div', 'stats-note', 'Loading…'));
+            document.getElementById('stats-modal').classList.add('active');
+            try {
+                const resp = await fetch('/api/stats/history');
+                if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+                statsData = await resp.json();
+                renderStats();
+            } catch (err) {
+                content.replaceChildren(el('div', 'stats-note', `Could not load the statistics: ${err.message}`));
+            }
+        }
+
+        function closeStats() {
+            document.getElementById('stats-modal').classList.remove('active');
+        }
+
+        document.addEventListener('keydown', event => {
+            if (event.key === 'Escape') closeStats();
+        });
+
+        function setStatsRange(range) {
+            statsRange = range;
+            document.querySelectorAll('.stats-ranges button').forEach(button => {
+                button.setAttribute('aria-pressed', String(button.dataset.range === range));
+            });
+            if (statsData) renderStats();
+        }
+
+        // The periods of the chosen range, oldest first, each with its totals.
+        // Dates are handled as UTC so that no clock change can move them.
+        function statsBuckets() {
+            const today = new Date(statsData.today + 'T00:00:00Z');
+            const format = (date, options) => date.toLocaleDateString('en', { ...options, timeZone: 'UTC' });
+            const day = 86400000;
+            const count = statsRange === 'days' ? 30 : 12;
+            const monday = today.getTime() - ((today.getUTCDay() + 6) % 7) * day;
+            const buckets = [];
+            for (let back = count - 1; back >= 0; back--) {
+                let from, to, label;
+                if (statsRange === 'months') {
+                    from = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - back, 1));
+                    to = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - back + 1, 1));
+                    label = format(from, { month: 'short', year: 'numeric' });
+                } else if (statsRange === 'weeks') {
+                    from = new Date(monday - back * 7 * day);
+                    to = new Date(from.getTime() + 7 * day);
+                    label = 'Week of ' + format(from, { day: 'numeric', month: 'short' });
+                } else {
+                    from = new Date(today.getTime() - back * day);
+                    to = new Date(from.getTime() + day);
+                    label = format(from, { day: 'numeric', month: 'short' });
+                }
+                const bucket = { label, encoded: 0, no_gain: 0, failed: 0, saved: 0, input_bytes: 0, encode_secs: 0, video_secs: 0, codecs: {} };
+                const first = from.toISOString().slice(0, 10);
+                const end = to.toISOString().slice(0, 10);
+                for (const entry of statsData.days) {
+                    if (entry.date < first || entry.date >= end) continue;
+                    for (const key of ['encoded', 'no_gain', 'failed', 'saved', 'input_bytes', 'encode_secs', 'video_secs']) {
+                        bucket[key] += entry[key] || 0;
+                    }
+                    for (const [codec, saved] of Object.entries(entry.saved_by_codec || {})) {
+                        bucket.codecs[codec] = (bucket.codecs[codec] || 0) + saved;
+                    }
+                }
+                buckets.push(bucket);
+            }
+            return buckets;
+        }
+
+        // A column chart. series lists the parts stacked in each column, bottom
+        // first; describe gives the text shown when pointing at a column.
+        function columnChart(title, buckets, series, formatMax, describe) {
+            const box = el('div');
+            box.appendChild(el('div', 'stats-title', title));
+            if (series.length > 1) {
+                const legend = el('div', 'stats-legend');
+                series.forEach(s => {
+                    const item = el('span', '', s.name);
+                    item.style.setProperty('--key', s.color);
+                    legend.appendChild(item);
+                });
+                box.appendChild(legend);
+            }
+            const total = bucket => series.reduce((sum, s) => sum + Math.max(bucket[s.key], 0), 0);
+            const max = Math.max(...buckets.map(total));
+            box.appendChild(el('div', 'chart-max', max > 0 ? formatMax(max) : ''));
+            const plot = el('div', 'chart-plot');
+            const readout = el('div', 'chart-readout');
+            buckets.forEach(bucket => {
+                const column = el('div', 'chart-column');
+                const text = `${bucket.label}: ${describe(bucket)}`;
+                column.tabIndex = 0;
+                column.title = text;
+                column.setAttribute('role', 'img');
+                column.setAttribute('aria-label', text);
+                series.forEach(s => {
+                    if (bucket[s.key] <= 0) return;
+                    const bar = el('div', 'chart-bar');
+                    bar.style.background = s.color;
+                    bar.style.height = `max(2px, ${bucket[s.key] / max * 100}% - 2px)`;
+                    column.appendChild(bar);
+                });
+                // Touch screens have no tooltip, so say it below as well.
+                for (const type of ['pointerenter', 'focus', 'click']) {
+                    column.addEventListener(type, () => { readout.textContent = text; });
+                }
+                plot.appendChild(column);
+            });
+            const axis = el('div', 'chart-axis');
+            [0, Math.floor(buckets.length / 2), buckets.length - 1].forEach(i => axis.appendChild(el('span', '', buckets[i].label)));
+            box.append(plot, axis, readout);
+            return box;
+        }
+
+        function renderStats() {
+            const content = document.getElementById('stats-content');
+            if (!statsData.days.length) {
+                content.replaceChildren(el('div', 'stats-note', 'Nothing has been encoded yet.'));
+                return;
+            }
+            const buckets = statsBuckets();
+            const sum = key => buckets.reduce((total, b) => total + b[key], 0);
+            const encoded = sum('encoded');
+            const saved = sum('saved');
+            const size = bytes => (bytes < 0 ? '−' : '') + formatBytes(Math.abs(bytes));
+            const files = n => `${n} file${n === 1 ? '' : 's'}`;
+
+            const tiles = el('div', 'stats-tiles');
+            [
+                ['Space saved', size(saved), `${size(statsData.total_saved)} in total`],
+                ['Files encoded', String(encoded), `${sum('no_gain')} no gain · ${sum('failed')} failed`],
+                ['Average reduction', sum('input_bytes') ? `${Math.round(saved / sum('input_bytes') * 100)}%` : '–', 'of the original size'],
+                ['Encoding speed', sum('encode_secs') ? `${(sum('video_secs') / sum('encode_secs')).toFixed(2)}x` : '–', 'times playback speed'],
+            ].forEach(([label, value, detail]) => {
+                const card = el('div', 'glance-card');
+                card.append(el('div', 'glance-label', label), el('div', 'glance-value', value), el('div', 'glance-detail', detail));
+                tiles.appendChild(card);
+            });
+
+            const savedChart = columnChart('Space saved', buckets,
+                [{ key: 'saved', name: 'Saved', color: 'var(--chart-encoded)' }],
+                size, b => `${size(b.saved)} saved, ${files(b.encoded)}`);
+            const fileChart = columnChart('Files processed', buckets, [
+                { key: 'no_gain', name: 'No gain', color: 'var(--chart-nogain)' },
+                { key: 'encoded', name: 'Encoded', color: 'var(--chart-encoded)' },
+                { key: 'failed', name: 'Failed', color: 'var(--chart-failed)' },
+            ], files, b => `${b.encoded} encoded, ${b.no_gain} no gain, ${b.failed} failed`);
+
+            const codecs = {};
+            buckets.forEach(b => Object.entries(b.codecs).forEach(([codec, value]) => { codecs[codec] = (codecs[codec] || 0) + value; }));
+            const byCodec = el('div');
+            byCodec.appendChild(el('div', 'stats-title', 'Space saved by original codec'));
+            const rows = Object.entries(codecs).sort((a, b) => b[1] - a[1]);
+            const top = Math.max(...rows.map(r => r[1]), 0);
+            rows.forEach(([codec, value]) => {
+                const row = el('div', 'codec-row');
+                const track = el('div', 'codec-track');
+                const bar = el('div');
+                bar.style.width = top > 0 ? `${Math.max(value, 0) / top * 100}%` : '0';
+                track.appendChild(bar);
+                row.append(el('span', '', codec.toUpperCase()), track, el('span', 'codec-value', size(value)));
+                byCodec.appendChild(row);
+            });
+            if (!rows.length) byCodec.appendChild(el('div', 'stats-note', 'Nothing encoded in this period.'));
+
+            const details = el('details');
+            details.appendChild(el('summary', '', 'Show as table'));
+            const table = el('table', 'stats-table');
+            const addRow = (cells, tag) => {
+                const row = el('tr');
+                cells.forEach(cell => row.appendChild(el(tag, '', cell)));
+                table.appendChild(row);
+            };
+            addRow(['Period', 'Saved', 'Encoded', 'No gain', 'Failed'], 'th');
+            buckets.filter(b => b.encoded || b.no_gain || b.failed).reverse()
+                .forEach(b => addRow([b.label, size(b.saved), String(b.encoded), String(b.no_gain), String(b.failed)], 'td'));
+            details.appendChild(table);
+
+            const since = new Date(statsData.days[0].date + 'T00:00:00Z')
+                .toLocaleDateString('en', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+            content.replaceChildren(tiles, savedChart, fileChart, byCodec, details,
+                el('div', 'stats-note', `Daily figures are recorded since ${since}. Clearing the queue history keeps them.`));
+        }
+
         // Overview for someone who only looks now and then
         async function loadSummary() {
             const panel = document.getElementById('glance');
@@ -7791,9 +8117,13 @@
                     panel.hidden = true;
                     return;
                 }
-                const card = (label, value, detail, attention) => {
-                    const el = document.createElement('div');
+                const card = (label, value, detail, attention, onClick) => {
+                    const el = document.createElement(onClick ? 'button' : 'div');
                     el.className = attention ? 'glance-card attention' : 'glance-card';
+                    if (onClick) {
+                        el.type = 'button';
+                        el.onclick = onClick;
+                    }
                     [['glance-label', label], ['glance-value', value], ['glance-detail', detail]].forEach(([className, text]) => {
                         const line = document.createElement('div');
                         line.className = className;
@@ -7807,7 +8137,7 @@
                     ? `deleted after ${data.retention_days} day${data.retention_days > 1 ? 's' : ''}`
                     : 'kept until you delete them';
                 panel.replaceChildren(
-                    card('Space saved', formatBytes(data.total_saved || 0), 'since the first transcode'),
+                    card('Space saved', formatBytes(data.total_saved || 0), 'see charts', false, openStats),
                     card('Last activity', data.last_at ? timeAgo(new Date(data.last_at)) : 'None yet', data.last_name || ''),
                     card('Needs attention', failed.length ? `${failed.length} failed` : 'Nothing', failed.join(', '), failed.length > 0),
                     card('Originals kept', String(data.kept_originals || 0),
