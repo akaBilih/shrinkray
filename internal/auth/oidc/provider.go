@@ -199,10 +199,9 @@ func (p *Provider) HandleCallback(w http.ResponseWriter, r *http.Request) error 
 		return err
 	}
 
-	expiry := idToken.Expiry
-	if expiry.IsZero() {
-		expiry = time.Now().Add(p.sessionTTL)
-	}
+	// The ID token only proves who just signed in and often expires within
+	// minutes, so the session has its own lifetime.
+	expiry := time.Now().Add(p.sessionTTL)
 
 	session := sessionPayload{
 		Subject:   subject,
