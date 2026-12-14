@@ -814,6 +814,9 @@ func (h *Handler) UpdateConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.ScheduleEnabled != nil {
 		h.cfg.ScheduleEnabled = *req.ScheduleEnabled
+		if !h.cfg.ScheduleEnabled {
+			h.queue.SetScheduleOverride(nil) // nothing left to ignore
+		}
 	}
 	if req.ScheduleStartHour != nil {
 		hour := *req.ScheduleStartHour

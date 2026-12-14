@@ -26,6 +26,10 @@ type queueETA struct {
 	ResumesAt *time.Time `json:"resumes_at,omitempty"`
 	// Never is set when the schedule window is empty, so nothing will start.
 	Never bool `json:"never,omitempty"`
+	// Scheduled says whether a schedule window is set at all, and Override
+	// whether it is being ignored.
+	Scheduled bool                   `json:"scheduled"`
+	Override  *jobs.ScheduleOverride `json:"schedule_override,omitempty"`
 }
 
 // window is the daily schedule. Jobs only start inside it, but one already
@@ -33,12 +37,15 @@ type queueETA struct {
 type window struct {
 	enabled    bool
 	start, end int // hours
+	// Until then jobs may start at any time; ignored does so with no end.
+	until   time.Time
+	ignored bool
 }
 
 // opens returns the first moment from t on at which a job may start, and false
 // if there is none. It follows the same rule as the workers.
 func (w window) opens(t time.Time) (time.Time, bool) {
-	if !w.enabled {
+	if !w.enabled || w.ignored || t.Before(w.until) {
 		return t, true
 	}
 	hour := t.Hour()
@@ -131,7 +138,10 @@ func (h *Handler) QueueETA(w http.ResponseWriter, r *http.Request) {
 		queue = append(queue, item)
 	}
 
-	result := queueETA{Jobs: len(queue)}
+	result := queueETA{Jobs: len(queue), Scheduled: h.cfg.ScheduleEnabled}
+	if result.Scheduled {
+		result.Override = h.queue.ScheduleOverride()
+	}
 	var busy, waiting []float64
 	for _, item := range queue {
 		var rate float64
@@ -170,7 +180,13 @@ func (h *Handler) QueueETA(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(busy)+len(waiting) > 0 {
 		now := time.Now()
-		schedule := window{h.cfg.ScheduleEnabled, h.cfg.ScheduleStartHour, h.cfg.ScheduleEndHour}
+		schedule := window{enabled: h.cfg.ScheduleEnabled, start: h.cfg.ScheduleStartHour, end: h.cfg.ScheduleEndHour}
+		if o := result.Override; o != nil {
+			schedule.ignored = o.UntilEmpty
+			if o.Until != nil {
+				schedule.until = *o.Until
+			}
+		}
 		if opens, ok := schedule.opens(now); ok && len(busy) == 0 && opens.After(now) {
 			result.ResumesAt = &opens
 		}

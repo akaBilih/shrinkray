@@ -294,7 +294,7 @@ func (w *Worker) run() {
 				select {
 				case <-w.ctx.Done():
 					return
-				case <-time.After(30 * time.Second):
+				case <-time.After(2 * time.Second):
 					continue
 				}
 			}
@@ -315,7 +315,7 @@ func (w *Worker) run() {
 }
 
 func (w *Worker) isScheduleAllowed() bool {
-	if !w.cfg.ScheduleEnabled {
+	if !w.cfg.ScheduleEnabled || w.queue.ScheduleOverride() != nil {
 		return true
 	}
 

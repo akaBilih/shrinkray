@@ -24,8 +24,11 @@ func TestFinishTime(t *testing.T) {
 		// Started at 22 it runs past the window; the next one waits a day.
 		{"runs past the end", nil, []float64{10 * h, h}, 1, night, at(15, 23)},
 		{"running job ignores the window", []float64{2 * h}, nil, 1, night, at(14, 14)},
+		{"window ignored", nil, []float64{5 * h, 5 * h}, 1, window{enabled: true, start: 22, end: 6, ignored: true}, at(14, 22)},
+		// The second job would start after the date, so it waits for tonight.
+		{"ignored until a date", nil, []float64{5 * h, h}, 1, window{enabled: true, start: 22, end: 6, until: at(14, 15)}, at(14, 23)},
 		{"several nights", nil, []float64{5 * h, 5 * h, 5 * h}, 1, night, at(16, 3)},
-		{"day window already passed", nil, []float64{h}, 1, window{true, 8, 10}, at(15, 9)},
+		{"day window already passed", nil, []float64{h}, 1, window{enabled: true, start: 8, end: 10}, at(15, 9)},
 	}
 	for _, c := range cases {
 		got, ok := finishTime(now, c.busy, c.waiting, c.workers, c.schedule)
@@ -33,7 +36,7 @@ func TestFinishTime(t *testing.T) {
 			t.Errorf("%s: got %v %v, want %v", c.name, got, ok, c.want)
 		}
 	}
-	if _, ok := finishTime(now, nil, []float64{h}, 1, window{true, 5, 5}); ok {
+	if _, ok := finishTime(now, nil, []float64{h}, 1, window{enabled: true, start: 5, end: 5}); ok {
 		t.Error("an empty window should never finish")
 	}
 }
