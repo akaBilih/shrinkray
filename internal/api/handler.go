@@ -96,6 +96,16 @@ func (h *Handler) Browse(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if markedPaths := h.queue.MarkedPaths(); len(markedPaths) > 0 {
+		for _, entry := range result.Entries {
+			if entry.IsDir {
+				entry.MarkedCount = countProcessedInDir(entry.Path, markedPaths, h.cfg.HideProcessingTmp)
+			} else if _, ok := markedPaths[entry.Path]; ok {
+				entry.Marked = true
+			}
+		}
+	}
+
 	pendingPaths := h.queue.PendingPaths()
 	if len(pendingPaths) > 0 {
 		for _, entry := range result.Entries {

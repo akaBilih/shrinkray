@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-14
+
+### Fixed
+- When the session expires the page goes to the login screen instead of
+  failing with HTTP 401
+
+### Added
+- "Keep Mark" turns an already processed file or folder into a manual mark, so
+  it survives clearing the history. Marked files show a "Marked" tag
+
 ## [1.5.0] - 2026-12-14
 
 ### Fixed

@@ -779,6 +779,18 @@ func (q *Queue) ProcessedPaths() map[string]struct{} {
 	return paths
 }
 
+// MarkedPaths returns a copy of the paths marked by hand.
+func (q *Queue) MarkedPaths() map[string]struct{} {
+	q.mu.RLock()
+	defer q.mu.RUnlock()
+
+	paths := make(map[string]struct{}, len(q.markedPaths))
+	for path := range q.markedPaths {
+		paths[path] = struct{}{}
+	}
+	return paths
+}
+
 // ProcessedCounts returns how many converted and hand marked paths are recorded.
 func (q *Queue) ProcessedCounts() (history, marked int) {
 	q.mu.RLock()
