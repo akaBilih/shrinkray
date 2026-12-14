@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"maps"
+	"slices"
 	"os"
 	"path/filepath"
 	"sync"
@@ -22,6 +23,7 @@ type Queue struct {
 	filePath       string               // Path to persistence file
 	processedPaths map[string]time.Time // All successfully processed input paths
 	markedPaths    map[string]time.Time // Paths the user marked as processed by hand
+	calibration    map[string][]float64 // Real against estimated output size, by preset and encoder
 	totalSaved     int64                // Total bytes saved across completed job history
 
 	// Subscribers for job events
@@ -74,6 +76,7 @@ type persistenceData struct {
 	Order          []string             `json:"order"`
 	ProcessedPaths map[string]time.Time `json:"processed_paths"` // no omitempty: {} means cleared
 	MarkedPaths    map[string]time.Time `json:"marked_paths,omitempty"`
+	Calibration    map[string][]float64 `json:"calibration,omitempty"`
 	TotalSaved     *int64               `json:"total_saved,omitempty"`
 }
 
@@ -98,6 +101,7 @@ func (q *Queue) load() error {
 		q.jobs[job.ID] = job
 	}
 	q.order = pd.Order
+	q.calibration = pd.Calibration
 	if pd.MarkedPaths != nil {
 		q.markedPaths = pd.MarkedPaths
 	}
@@ -161,6 +165,7 @@ func (q *Queue) save() error {
 		Order:          orderCopy,
 		ProcessedPaths: processedCopy,
 		MarkedPaths:    maps.Clone(q.markedPaths),
+		Calibration:    maps.Clone(q.calibration),
 		TotalSaved:     &totalSaved,
 	}
 
@@ -249,6 +254,7 @@ func (q *Queue) saveSnapshot() error {
 		Order:          orderCopy,
 		ProcessedPaths: processedCopy,
 		MarkedPaths:    maps.Clone(q.markedPaths),
+		Calibration:    maps.Clone(q.calibration),
 		TotalSaved:     &totalSaved,
 	}
 
@@ -1028,6 +1034,22 @@ func (q *Queue) ForceRetryJob(id string) error {
 	return nil
 }
 
+// Requeue puts a running job back to pending, to be started again.
+func (q *Queue) Requeue(id string) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	job, ok := q.jobs[id]
+	if !ok || job.Status != StatusRunning {
+		return
+	}
+	job.Status = StatusPending
+	job.Progress, job.Speed, job.ETA, job.TempPath = 0, 0, "", ""
+	if err := q.save(); err != nil {
+		log.Printf("[queue] Warning: failed to persist queue: %v", err)
+	}
+}
+
 // CancelJob cancels a job
 func (q *Queue) CancelJob(id string) error {
 	q.mu.Lock()
@@ -1361,6 +1383,45 @@ func generateID() string {
 	defer idMu.Unlock()
 	idCounter++
 	return fmt.Sprintf("%d-%d", time.Now().UnixNano(), idCounter)
+}
+
+// How many finished jobs shape the estimate of a preset.
+const calibrationSamples = 20
+
+// Calibrate records how a finished transcode compared with its estimate.
+func (q *Queue) Calibrate(key string, ratio float64) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	if q.calibration == nil {
+		q.calibration = make(map[string][]float64)
+	}
+	// A new slice, because a save in progress may hold the old one.
+	ratios := append(slices.Clone(q.calibration[key]), min(max(ratio, 0.3), 3))
+	if len(ratios) > calibrationSamples {
+		ratios = ratios[len(ratios)-calibrationSamples:]
+	}
+	q.calibration[key] = ratios
+	if err := q.save(); err != nil {
+		log.Printf("[queue] Warning: failed to persist queue: %v", err)
+	}
+}
+
+// Calibration returns the median correction for a preset, 1 when unknown.
+func (q *Queue) Calibration(key string) float64 {
+	q.mu.RLock()
+	defer q.mu.RUnlock()
+
+	ratios := slices.Sorted(slices.Values(q.calibration[key]))
+	if len(ratios) == 0 {
+		return 1
+	}
+	return ratios[len(ratios)/2]
+}
+
+// SkipReason says why a preset would not transcode a file, or nothing.
+func SkipReason(probe *ffmpeg.ProbeResult, preset *ffmpeg.Preset) string {
+	return checkSkipReason(probe, preset)
 }
 
 // checkSkipReason returns an error message if the file should be skipped, empty string otherwise.

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/gwlsn/shrinkray/internal/config"
+	"github.com/gwlsn/shrinkray/internal/estimate"
 	"github.com/gwlsn/shrinkray/internal/ffmpeg"
 	"github.com/gwlsn/shrinkray/internal/logbuf"
 )
@@ -430,7 +431,7 @@ func (w *Worker) processJob(job *Job) {
 			log.Printf("[worker] %s: %s %s", done.InputPath, done.Status, done.Error)
 		}
 	}()
-	excluded, hasAudio, keptSubtitles := w.inspectTracks(jobCtx, job.InputPath, jobLog)
+	excluded, hasAudio, keptSubtitles, predicted := w.inspectTracks(jobCtx, job.InputPath, preset, jobLog)
 	// Subtitle handling must judge only the tracks that stay.
 	subtitleCodecs := job.SubtitleCodecs
 	if len(excluded) > 0 {
@@ -443,7 +444,7 @@ func (w *Worker) processJob(job *Job) {
 		if jobCtx.Err() == context.Canceled {
 			// Clean up temp file
 			os.Remove(tempPath)
-			w.queue.CancelJob(job.ID)
+			w.interrupted(job.ID)
 			return
 		}
 
@@ -507,7 +508,7 @@ func (w *Worker) processJob(job *Job) {
 	if err != nil {
 		os.Remove(tempPath)
 		if jobCtx.Err() == context.Canceled {
-			w.queue.CancelJob(job.ID)
+			w.interrupted(job.ID)
 			return
 		}
 		w.queue.FailJob(job.ID, fmt.Sprintf("output check failed, original kept: %v", err))
@@ -535,13 +536,18 @@ func (w *Worker) processJob(job *Job) {
 		w.invalidateCache(job.InputPath)
 	}
 
+	// Learn from the real size for later estimates.
+	if predicted > 0 {
+		w.queue.Calibrate(preset.ID+"/"+string(preset.Encoder), float64(result.OutputSize)/float64(predicted))
+	}
+
 	// Mark job complete
 	w.queue.CompleteJob(job.ID, finalPath, result.OutputSize)
 }
 
 // inspectTracks applies the track filters and reports whether the source has
 // audio. If the file cannot be inspected, every track is kept.
-func (w *Worker) inspectTracks(ctx context.Context, path string, jobLog io.Writer) (excluded []int, hasAudio bool, keptSubtitles []string) {
+func (w *Worker) inspectTracks(ctx context.Context, path string, preset *ffmpeg.Preset, jobLog io.Writer) (excluded []int, hasAudio bool, keptSubtitles []string, predicted int64) {
 	options := ffmpeg.TrackOptions{
 		Audio:     ffmpeg.TrackFilter{Mode: w.cfg.AudioFilter, Languages: w.cfg.AudioLanguages},
 		Subtitles: ffmpeg.TrackFilter{Mode: w.cfg.SubtitleFilter, Languages: w.cfg.SubtitleLanguages},
@@ -549,7 +555,7 @@ func (w *Worker) inspectTracks(ctx context.Context, path string, jobLog io.Write
 	probe, err := w.prober.Probe(ctx, path)
 	if err != nil {
 		fmt.Fprintf(jobLog, "cannot read the tracks, keeping all of them: %v\n", err)
-		return nil, false, nil
+		return nil, false, nil, 0
 	}
 	excluded = ffmpeg.ExcludedStreams(probe.Streams, options)
 	for _, s := range probe.Streams {
@@ -559,7 +565,17 @@ func (w *Worker) inspectTracks(ctx context.Context, path string, jobLog io.Write
 			keptSubtitles = append(keptSubtitles, strings.ToLower(s.Codec))
 		}
 	}
-	return excluded, probe.AudioCodec != "", keptSubtitles
+	return excluded, probe.AudioCodec != "", keptSubtitles, estimate.Output(probe, preset, excluded)
+}
+
+// interrupted settles a job whose context was cancelled: by the user, or by
+// Shrinkray shutting down, in which case it goes back to the queue.
+func (w *Worker) interrupted(id string) {
+	if w.ctx != nil && w.ctx.Err() != nil {
+		w.queue.Requeue(id)
+		return
+	}
+	w.queue.CancelJob(id)
 }
 
 // CancelCurrentJob cancels the job if it matches the given ID

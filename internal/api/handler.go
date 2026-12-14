@@ -34,6 +34,7 @@ type Handler struct {
 	reported   map[string]bool // finished jobs already notified, guarded by notifyMu
 	notifyMu   sync.Mutex      // Protects notification sending to prevent duplicates
 	resources  monitor.Reader
+	analyses   analyses
 }
 
 // NewHandler creates a new API handler
@@ -853,6 +854,9 @@ func (h *Handler) Stats(w http.ResponseWriter, r *http.Request) {
 	stats := h.queue.Stats()
 	writeJSON(w, http.StatusOK, stats)
 }
+
+// browseRecursive looks through a folder and everything under it.
+var browseRecursive = browse.GetVideoFilesOptions{Recursive: true}
 
 // Resources handles GET /api/resources
 func (h *Handler) Resources(w http.ResponseWriter, r *http.Request) {

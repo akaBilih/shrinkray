@@ -1989,6 +1989,20 @@
             height: 6px;
         }
 
+        .gain-tag {
+            font-size: 0.75rem;
+            font-weight: 600;
+            white-space: nowrap;
+            color: var(--success);
+            font-variant-numeric: tabular-nums;
+        }
+
+        .gain-tag.measured {
+            background: var(--success-light);
+            padding: 2px 8px;
+            border-radius: 999px;
+        }
+
         /* Loading State */
         .loading {
             display: flex;
@@ -2931,6 +2945,7 @@
                                 <select id="file-sort" onchange="updateFileSort(this.value)">
                                     <option value="name">Name (A–Z)</option>
                                     <option value="size">Size (largest first)</option>
+                                    <option value="gain">Potential gain (largest first)</option>
                                     <option value="type">Type (folders first)</option>
                                     <option value="modified">Modified (newest first)</option>
                                 </select>
@@ -4505,6 +4520,11 @@
                     if (sizeDiff !== 0) return sizeDiff;
                     return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
                 }
+                if (fileListState.sort === 'gain') {
+                    const gainDiff = (estimates[b.path]?.saving || 0) - (estimates[a.path]?.saving || 0);
+                    if (gainDiff !== 0) return gainDiff;
+                    return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+                }
                 if (fileListState.sort === 'type') {
                     if (a.is_dir !== b.is_dir) {
                         return a.is_dir ? -1 : 1;
@@ -4548,6 +4568,81 @@
         function selectedElsewhere() {
             const here = (currentPath || '').replace(/\/+$/, '');
             return Array.from(selectedPaths).filter(path => parentPath(path) !== here).length;
+        }
+
+        // Expected saving of each listed entry with the selected preset.
+        let estimates = {};
+        const analyzing = new Set();
+        let estimateRun = 0;
+
+        async function loadEstimates() {
+            const run = ++estimateRun;
+            const preset = document.getElementById('preset-select').value;
+            if (!preset) return;
+            const url = `/api/estimates?preset=${encodeURIComponent(preset)}&path=${encodeURIComponent(currentPath || '')}`;
+            try {
+                const resp = await fetch(url);
+                if (!resp.ok) return;
+                const data = await resp.json();
+                // Another folder or preset may have been chosen meanwhile.
+                if (run !== estimateRun || !data.entries) return;
+                estimates = data.entries;
+                renderFileList();
+                // Big folders are read in several passes.
+                if (data.partial) setTimeout(() => { if (run === estimateRun) loadEstimates(); }, 1000);
+            } catch (err) {
+                console.error('Estimate error:', err);
+            }
+        }
+
+        function gainTag(entry) {
+            const estimate = estimates[entry.path];
+            if (!estimate || (!estimate.saving && !estimate.partial)) return '';
+            const measured = estimate.measured === estimate.files;
+            const size = estimate.saving ? formatBytes(estimate.saving) : '';
+            const text = estimate.partial ? `≥ ${size || '…'}` : `${measured ? '' : '≈ '}−${size}`;
+            const title = measured
+                ? 'Saving measured by encoding samples with this preset'
+                : 'Rough estimate of the saving with this preset. Analyze encodes samples for a better figure';
+            return `<span class="gain-tag${measured ? ' measured' : ''}" title="${title}">${text}</span>`;
+        }
+
+        function analyzeButton(entry) {
+            const single = entry.is_dir ? (entry.file_count || 0) === 1 : !!entry.video_info;
+            if (!single || !estimates[entry.path]) return '';
+            const busy = analyzing.has(entry.path);
+            return `<button class="btn btn-secondary btn-sm file-action-btn" data-path="${escapeHtml(entry.path)}" onclick="analyzeEntry(event, this)"${busy ? ' disabled' : ''} title="Encode a few samples to measure the saving">${busy ? 'Analyzing…' : 'Analyze'}</button>`;
+        }
+
+        async function analyzeEntry(event, button) {
+            event.stopPropagation();
+            const path = button.dataset.path;
+            const preset = document.getElementById('preset-select').value;
+            analyzing.add(path);
+            renderFileList();
+            try {
+                const resp = await fetch('/api/analyze', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ path, preset_id: preset })
+                });
+                let state = await resp.json();
+                if (!resp.ok) throw new Error(state.error || 'Could not analyze');
+
+                const url = `/api/analyze?preset=${encodeURIComponent(preset)}&path=${encodeURIComponent(path)}`;
+                while (state.state === 'queued' || state.state === 'running') {
+                    await new Promise(resolve => setTimeout(resolve, 2000));
+                    state = await (await fetch(url)).json();
+                }
+                if (state.state !== 'done') throw new Error(state.error || 'Analysis failed');
+                analyzing.delete(path);
+                loadEstimates();
+                if (!state.saving) alert('The samples came out no smaller than the original: this preset would not save space.');
+            } catch (err) {
+                analyzing.delete(path);
+                renderFileList();
+                alert(`Analysis failed: ${err.message}`);
+            }
         }
 
         function renderFileList() {
@@ -4655,7 +4750,9 @@
                     </div>
                     <div class="file-trailing">
                         ${statusTag}
+                        ${gainTag(entry)}
                         ${videoInfoButton}
+                        ${analyzeButton(entry)}
                         ${markProcessedButton}
                         <div class="file-size">${formatBytes(getEntrySize(entry))}</div>
                     </div>
@@ -4741,7 +4838,9 @@
 
                 fileListEntries = data.entries || [];
                 updateEmptyFolderToggleVisibility();
+                estimates = {};
                 renderFileList();
+                loadEstimates();
                 
                 const fileCount = (data.entries || []).filter(e => !e.is_dir).length;
                 const folderCount = (data.entries || []).filter(e => e.is_dir).length;
@@ -4850,6 +4949,9 @@
             const preset = document.getElementById('preset-select').value;
             preferredPresetId = preset;
             localStorage.setItem(storageKeys.selectedPreset, preset);
+            estimates = {};
+            renderFileList();
+            loadEstimates();
         }
 
         function isEntryFullyProcessed(entry) {
@@ -7408,6 +7510,7 @@
                 if (preferredPresetId && presets.some(p => p.id === preferredPresetId)) {
                     select.value = preferredPresetId;
                 }
+                loadEstimates();
             } catch (err) {
                 console.error('Load presets error:', err);
             }

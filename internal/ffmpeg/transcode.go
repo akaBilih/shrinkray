@@ -356,6 +356,8 @@ func (b *boundedBuffer) String() string {
 type TranscodeExtras struct {
 	ExcludeStreams []int     // input stream indexes to leave out
 	Log            io.Writer // also receives ffmpeg's messages
+	Start          time.Duration // skip this much of the input
+	Length         time.Duration // encode only this much
 }
 
 // Transcoder wraps ffmpeg transcoding functionality
@@ -478,6 +480,10 @@ func (t *Transcoder) Transcode(
 		args = append(args, "-f", "mpegts")
 	}
 
+	if extra.Start > 0 {
+		args = append(args, "-ss", fmt.Sprintf("%.3f", extra.Start.Seconds()))
+	}
+
 	args = append(args,
 		"-i", inputPath,
 		"-y",                  // Overwrite output without asking
@@ -487,6 +493,9 @@ func (t *Transcoder) Transcode(
 	// Negative maps go after the "map everything" ones they subtract from.
 	for _, index := range extra.ExcludeStreams {
 		args = append(args, "-map", fmt.Sprintf("-0:%d", index))
+	}
+	if extra.Length > 0 {
+		args = append(args, "-t", fmt.Sprintf("%.3f", extra.Length.Seconds()))
 	}
 	args = append(args, outputPath)
 
