@@ -47,6 +47,18 @@ func TestDayStats(t *testing.T) {
 			t.Fatalf("day: %+v", d)
 		}
 	}
+	// A hardware failure that is retried with the CPU is not counted.
+	hw := &Job{ID: "d", InputPath: "/media/d", PresetID: "compress-hevc", Status: StatusRunning}
+	q.mu.Lock()
+	q.jobs["d"] = hw
+	q.order = append(q.order, "d")
+	q.mu.Unlock()
+	if q.AddSoftwareFallback(hw, "gpu") == nil {
+		t.Fatal("no fallback job")
+	}
+	if err := q.FailJob("d", "gpu"); err != nil {
+		t.Fatal(err)
+	}
 	check(q)
 
 	// Clearing the job list leaves the statistics alone, also after a restart.

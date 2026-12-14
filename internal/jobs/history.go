@@ -38,6 +38,15 @@ func (q *Queue) History() []DayStats {
 	return days
 }
 
+func (q *Queue) hasFallbackLocked(id string) bool {
+	for _, job := range q.jobs {
+		if job.OriginalJobID == id {
+			return true
+		}
+	}
+	return false
+}
+
 // recordStatsLocked counts a job that has just finished.
 func (q *Queue) recordStatsLocked(job *Job) {
 	switch job.Status {

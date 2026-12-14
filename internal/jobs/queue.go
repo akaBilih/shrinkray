@@ -139,7 +139,7 @@ func (q *Queue) load() error {
 	q.history = pd.History
 	if q.history == nil {
 		for _, job := range q.jobs {
-			if !job.CompletedAt.IsZero() {
+			if !job.CompletedAt.IsZero() && !(job.Status == StatusFailed && q.hasFallbackLocked(job.ID)) {
 				q.recordStatsLocked(job)
 			}
 		}
@@ -961,7 +961,8 @@ func (q *Queue) FailJobWithDetails(id string, errMsg string, details *FailJobDet
 	job.Error = errMsg
 	job.CompletedAt = time.Now()
 	job.TempPath = "" // Clear temp path
-	if !alreadyFailed {
+	// One being retried with the CPU is not a failure yet.
+	if !alreadyFailed && !q.hasFallbackLocked(id) {
 		q.recordStatsLocked(job)
 	}
 
