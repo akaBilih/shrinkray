@@ -7,7 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-## [1.6.2] - 2026-12-14
+## [1.7.0] - 2026-12-14
+
+### Added
+- The queue shows how long it has left and when it should finish
 
 ### Changed
 - The 1080p and 720p presets no longer skip smaller files that can still save

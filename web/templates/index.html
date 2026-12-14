@@ -2003,6 +2003,12 @@
             border-radius: 999px;
         }
 
+        .queue-eta {
+            font-weight: 400;
+            color: var(--text-secondary);
+            font-variant-numeric: tabular-nums;
+        }
+
         /* Loading State */
         .loading {
             display: flex;
@@ -3050,6 +3056,7 @@
                         <div class="queued-title" role="button" tabindex="0" aria-expanded="true" aria-controls="queue-list" onclick="toggleQueuedSection()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleQueuedSection()}">
                             <span>Queued</span>
                             <span class="queued-count" id="queued-count">0</span>
+                            <span class="queue-eta" id="queue-eta" title="Predicted from the speed of this and earlier encodes"></span>
                             <svg class="completed-toggle expanded queued-toggle" id="queued-toggle" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                 <polyline points="6 9 12 15 18 9"></polyline>
                             </svg>
@@ -5284,12 +5291,49 @@
                     items.push(item(name, `${formatBytes(disk.total - disk.used)} free of ${formatBytes(disk.total)}`, disk.used, disk.total));
                 }
             }
-            items.push(item('Jobs', `${data.running} of ${data.workers} running`, data.running, data.workers));
+            items.push(item('Jobs', `${data.running} of ${data.workers} running${queueTimeLeft ? ` · ${queueTimeLeft}` : ''}`, data.running, data.workers));
             bar.replaceChildren(...items);
             bar.hidden = false;
         }
         loadResources();
         setInterval(loadResources, 3000);
+
+        function formatSpan(seconds) {
+            if (seconds < 60) return 'under 1 min';
+            const minutes = Math.round(seconds / 60);
+            const days = Math.floor(minutes / 1440), hours = Math.floor(minutes / 60) % 24;
+            if (days) return `${days}d ${hours}h`;
+            return hours ? `${hours}h ${minutes % 60}m` : `${minutes}m`;
+        }
+
+        // When will the queue be done?
+        let queueTimeLeft = ''; // short form, for the resource bar
+        async function loadQueueETA() {
+            const el = document.getElementById('queue-eta');
+            if (document.hidden) return;
+            try {
+                const resp = await fetch('/api/queue/eta');
+                if (!resp.ok) return;
+                const eta = await resp.json();
+                queueTimeLeft = eta.jobs && eta.unknown < eta.jobs ? `≈ ${formatSpan(eta.seconds)} left` : '';
+                if (!eta.jobs) {
+                    el.textContent = '';
+                } else if (eta.unknown >= eta.jobs) {
+                    el.textContent = 'time left: calculating…';
+                } else {
+                    const end = new Date(Date.now() + eta.seconds * 1000);
+                    const sameDay = end.toDateString() === new Date().toDateString();
+                    const when = end.toLocaleString([], sameDay
+                        ? { hour: '2-digit', minute: '2-digit' }
+                        : { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+                    el.textContent = `≈ ${formatSpan(eta.seconds)} left, until ${when}`;
+                }
+            } catch (err) {
+                console.error('Queue ETA error:', err);
+            }
+        }
+        loadQueueETA();
+        setInterval(loadQueueETA, 10000);
 
         function closeLog() {
             clearInterval(logTimer);

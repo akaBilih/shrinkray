@@ -431,7 +431,8 @@ func (w *Worker) processJob(job *Job) {
 			log.Printf("[worker] %s: %s %s", done.InputPath, done.Status, done.Error)
 		}
 	}()
-	excluded, hasAudio, keptSubtitles, predicted := w.inspectTracks(jobCtx, job.InputPath, preset, jobLog)
+	excluded, hasAudio, keptSubtitles, predicted, work, class := w.inspectTracks(jobCtx, job.InputPath, preset, jobLog)
+	encodeStart := time.Now()
 	// Subtitle handling must judge only the tracks that stay.
 	subtitleCodecs := job.SubtitleCodecs
 	if len(excluded) > 0 {
@@ -536,6 +537,13 @@ func (w *Worker) processJob(job *Job) {
 		w.invalidateCache(job.InputPath)
 	}
 
+	if seconds := time.Since(encodeStart).Seconds(); work > 0 && seconds > 0 {
+		key := preset.ID + "/" + string(preset.Encoder)
+		// Kept per kind of source, and overall for kinds not seen yet.
+		w.queue.RecordRate(key+"/"+class, work/seconds)
+		w.queue.RecordRate(key, work/seconds)
+	}
+
 	// Learn from the real size for later estimates.
 	if predicted > 0 {
 		w.queue.Calibrate(preset.ID+"/"+string(preset.Encoder), float64(result.OutputSize)/float64(predicted))
@@ -547,7 +555,7 @@ func (w *Worker) processJob(job *Job) {
 
 // inspectTracks applies the track filters and reports whether the source has
 // audio. If the file cannot be inspected, every track is kept.
-func (w *Worker) inspectTracks(ctx context.Context, path string, preset *ffmpeg.Preset, jobLog io.Writer) (excluded []int, hasAudio bool, keptSubtitles []string, predicted int64) {
+func (w *Worker) inspectTracks(ctx context.Context, path string, preset *ffmpeg.Preset, jobLog io.Writer) (excluded []int, hasAudio bool, keptSubtitles []string, predicted int64, work float64, class string) {
 	options := ffmpeg.TrackOptions{
 		Audio:     ffmpeg.TrackFilter{Mode: w.cfg.AudioFilter, Languages: w.cfg.AudioLanguages},
 		Subtitles: ffmpeg.TrackFilter{Mode: w.cfg.SubtitleFilter, Languages: w.cfg.SubtitleLanguages},
@@ -555,7 +563,7 @@ func (w *Worker) inspectTracks(ctx context.Context, path string, preset *ffmpeg.
 	probe, err := w.prober.Probe(ctx, path)
 	if err != nil {
 		fmt.Fprintf(jobLog, "cannot read the tracks, keeping all of them: %v\n", err)
-		return nil, false, nil, 0
+		return nil, false, nil, 0, 0, ""
 	}
 	excluded = ffmpeg.ExcludedStreams(probe.Streams, options)
 	for _, s := range probe.Streams {
@@ -565,7 +573,7 @@ func (w *Worker) inspectTracks(ctx context.Context, path string, preset *ffmpeg.
 			keptSubtitles = append(keptSubtitles, strings.ToLower(s.Codec))
 		}
 	}
-	return excluded, probe.AudioCodec != "", keptSubtitles, estimate.Output(probe, preset, excluded)
+	return excluded, probe.AudioCodec != "", keptSubtitles, estimate.Output(probe, preset, excluded), estimate.Work(probe), estimate.SourceClass(probe)
 }
 
 // interrupted settles a job whose context was cancelled: by the user, or by

@@ -4,6 +4,7 @@
 package estimate
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
@@ -85,6 +86,26 @@ func Worthwhile(probe *ffmpeg.ProbeResult, preset *ffmpeg.Preset) bool {
 	}
 	video, _ := videoRate(probe)
 	return video > targetVideoRate(probe, preset)*worthwhileMargin
+}
+
+// Work measures how much there is to encode, in millions of pixels of video.
+// Encoding time is roughly proportional to it for one preset and machine.
+func Work(probe *ffmpeg.ProbeResult) float64 {
+	fps := probe.FrameRate
+	if fps <= 0 {
+		fps = 24
+	}
+	return probe.Duration.Seconds() * fps * float64(probe.Width) * float64(probe.Height) / 1e6
+}
+
+// SourceClass groups files that tend to encode at a similar speed: the codec
+// and bit depth decide whether the GPU can decode them.
+func SourceClass(probe *ffmpeg.ProbeResult) string {
+	size := "hd"
+	if probe.Width*probe.Height >= largePicture {
+		size = "4k"
+	}
+	return fmt.Sprintf("%s-%d-%s", probe.VideoCodec, probe.BitDepth, size)
 }
 
 // Output returns the expected size in bytes of the transcoded file, or 0 when
