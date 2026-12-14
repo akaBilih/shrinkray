@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-14
+
+### Fixed
+- The queue prediction waits for the schedule window and names the day when it
+  does not finish today
+
 ## [1.7.0] - 2026-12-14
 
 ### Added

@@ -2003,6 +2003,10 @@
             border-radius: 999px;
         }
 
+        .queued-title {
+            flex-wrap: wrap;
+        }
+
         .queue-eta {
             font-weight: 400;
             color: var(--text-secondary);
@@ -5306,6 +5310,18 @@
             return hours ? `${hours}h ${minutes % 60}m` : `${minutes}m`;
         }
 
+        // A time of day, saying which day when it is not today.
+        function formatMoment(value) {
+            const date = new Date(value);
+            const time = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            const midnight = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+            const days = Math.round((midnight(date) - midnight(new Date())) / 86400000);
+            if (days === 0) return time;
+            if (days === 1) return `tomorrow ${time}`;
+            const day = date.toLocaleDateString('en', { weekday: 'short', day: 'numeric', month: 'short' });
+            return `${day}, ${time}`;
+        }
+
         // When will the queue be done?
         let queueTimeLeft = ''; // short form, for the resource bar
         async function loadQueueETA() {
@@ -5315,18 +5331,17 @@
                 const resp = await fetch('/api/queue/eta');
                 if (!resp.ok) return;
                 const eta = await resp.json();
-                queueTimeLeft = eta.jobs && eta.unknown < eta.jobs ? `≈ ${formatSpan(eta.seconds)} left` : '';
+                const timed = eta.jobs && eta.unknown < eta.jobs && eta.finish_at;
+                queueTimeLeft = timed ? `≈ ${formatSpan(eta.seconds)} left` : '';
                 if (!eta.jobs) {
                     el.textContent = '';
-                } else if (eta.unknown >= eta.jobs) {
+                } else if (eta.never) {
+                    el.textContent = 'the schedule never lets jobs start';
+                } else if (!timed) {
                     el.textContent = 'time left: calculating…';
                 } else {
-                    const end = new Date(Date.now() + eta.seconds * 1000);
-                    const sameDay = end.toDateString() === new Date().toDateString();
-                    const when = end.toLocaleString([], sameDay
-                        ? { hour: '2-digit', minute: '2-digit' }
-                        : { weekday: 'short', hour: '2-digit', minute: '2-digit' });
-                    el.textContent = `≈ ${formatSpan(eta.seconds)} left, until ${when}`;
+                    const paused = eta.resumes_at ? ` · paused until ${formatMoment(eta.resumes_at)}` : '';
+                    el.textContent = `≈ ${formatSpan(eta.seconds)} left, until ${formatMoment(eta.finish_at)}${paused}`;
                 }
             } catch (err) {
                 console.error('Queue ETA error:', err);
