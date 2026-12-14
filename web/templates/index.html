@@ -621,9 +621,9 @@
             justify-content: center;
             align-self: stretch;
             flex-shrink: 0;
-            width: 48px;
+            width: 52px;
             min-height: 44px;
-            margin: -12px -8px -12px -16px;
+            margin: -12px -8px -12px -20px; /* reach the row edge */
         }
 
         label.file-check {
@@ -2955,6 +2955,8 @@
                                 <select id="file-filter" onchange="updateFileFilter(this.value)">
                                     <option value="all">All items</option>
                                     <option value="workable">Folders + workable videos</option>
+                                    <option value="unprocessed">Not processed yet</option>
+                                    <option value="processed">Already processed</option>
                                 </select>
                             </label>
                             <label class="toggle" id="hide-empty-folders-container" style="display: none;">
@@ -4545,6 +4547,17 @@
         }
 
         function filterFileEntries(entries) {
+            if (fileListState.filter === 'unprocessed') {
+                // Folders stay while they hold something left to do.
+                return entries.filter(entry => entry.is_dir
+                    ? (entry.file_count || 0) > 0 && !isEntryFullyProcessed(entry)
+                    : entry.video_info && !entry.processed);
+            }
+            if (fileListState.filter === 'processed') {
+                return entries.filter(entry => entry.is_dir
+                    ? (entry.processed_count || 0) > 0
+                    : !!entry.processed);
+            }
             if (fileListState.filter === 'workable') {
                 return entries.filter(entry => {
                     if (entry.is_dir) {
@@ -4568,8 +4581,8 @@
         }
 
         function selectedElsewhere() {
-            const here = (currentPath || '').replace(/\/+$/, '');
-            return Array.from(selectedPaths).filter(path => parentPath(path) !== here).length;
+            const shown = new Set(Array.from(document.querySelectorAll('#file-list .file-item'), row => row.dataset.path));
+            return Array.from(selectedPaths).filter(path => !shown.has(path)).length;
         }
 
         // Expected saving of each listed entry with the selected preset.
@@ -4669,6 +4682,7 @@
                 header.classList.add('hidden');
                 selectAllCheckbox.checked = false;
                 selectAllCheckbox.indeterminate = false;
+                updateButtons();
                 return;
             }
 
@@ -4930,7 +4944,7 @@
                 clear.textContent = 'Clear';
                 clear.onclick = clearSelections;
                 summary.replaceChildren(
-                    `${selectedPaths.size} selected${elsewhere ? ` (${elsewhere} in other folders)` : ''} `,
+                    `${selectedPaths.size} selected${elsewhere ? ` (${elsewhere} not shown)` : ''} `,
                     clear);
             } else {
                 summary.textContent = '';
@@ -5007,7 +5021,7 @@
             if (files) parts.push(`${files} file${files > 1 ? 's' : ''}`);
             if (folders) parts.push(`${folders} folder${folders > 1 ? 's' : ''}`);
             const elsewhere = selectedElsewhere();
-            if (elsewhere) parts.push(`(${elsewhere} selected in other folders)`);
+            if (elsewhere) parts.push(`(${elsewhere} of them not shown here)`);
             return confirmModalChoice(
                 'Delete originals?',
                 `You are about to transcode ${parts.join(' and ').replace(' and (', ' (')}. Each original is permanently deleted once its transcode succeeds. To keep them, cancel and change "Original files" in Settings.`,

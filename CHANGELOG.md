@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.6.2] - 2026-12-14
+
+### Added
+- Filters to show only what is not processed yet, or only what already is
+
+### Fixed
+- Clicking just left of a selection tick no longer opens the folder
+
 ## [1.6.1] - 2026-12-14
 
 ### Changed
