@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [1.6.2] - 2026-12-14
 
+### Changed
+- The 1080p and 720p presets no longer skip smaller files that can still save
+  space: anything not yet HEVC or AV1, and heavy HEVC or AV1. Nothing is upscaled
+
 ### Added
 - Filters to show only what is not processed yet, or only what already is
 

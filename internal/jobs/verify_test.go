@@ -18,6 +18,18 @@ func TestCheckSkipReasonDownscale(t *testing.T) {
 	if got := checkSkipReason(&ffmpeg.ProbeResult{IsHEVC: true, Width: 2560, Height: 1072}, downscale); got != "" {
 		t.Errorf("file wider than the screen skipped: %s", got)
 	}
+	small := func(hevc bool, size int64) *ffmpeg.ProbeResult {
+		return &ffmpeg.ProbeResult{IsHEVC: hevc, Width: 1280, Height: 720, Size: size, Duration: time.Hour, FrameRate: 24}
+	}
+	if got := checkSkipReason(small(false, 1_000_000_000), downscale); got != "" {
+		t.Errorf("small H.264 file skipped: %s", got)
+	}
+	if got := checkSkipReason(small(true, 8_000_000_000), downscale); got != "" {
+		t.Errorf("small but heavy HEVC file skipped: %s", got)
+	}
+	if got := checkSkipReason(small(true, 500_000_000), downscale); got == "" {
+		t.Error("small compact HEVC file was not skipped")
+	}
 	compress := &ffmpeg.Preset{Codec: ffmpeg.CodecHEVC}
 	if got := checkSkipReason(&ffmpeg.ProbeResult{IsHEVC: true, Height: 1600}, compress); got == "" {
 		t.Error("same codec without downscaling was not skipped")

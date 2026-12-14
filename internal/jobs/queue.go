@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gwlsn/shrinkray/internal/estimate"
 	"github.com/gwlsn/shrinkray/internal/ffmpeg"
 )
 
@@ -1426,11 +1427,12 @@ func SkipReason(probe *ffmpeg.ProbeResult, preset *ffmpeg.Preset) string {
 
 // checkSkipReason returns an error message if the file should be skipped, empty string otherwise.
 func checkSkipReason(probe *ffmpeg.ProbeResult, preset *ffmpeg.Preset) string {
-	// Downscale presets only care about resolution: a larger file is worth
-	// transcoding even if it already uses the target codec.
+	// Downscale presets transcode anything larger than their frame, and smaller
+	// files too when that can still save space. Nothing is ever upscaled.
 	if preset.MaxHeight > 0 {
-		if probe.Height <= preset.MaxHeight && probe.Width <= ffmpeg.MaxWidth(preset.MaxHeight) {
-			return fmt.Sprintf("File is already %dp or smaller", preset.MaxHeight)
+		fits := probe.Height <= preset.MaxHeight && probe.Width <= ffmpeg.MaxWidth(preset.MaxHeight)
+		if fits && !estimate.Worthwhile(probe, preset) {
+			return fmt.Sprintf("File is already %dp or smaller and compact, little to gain", preset.MaxHeight)
 		}
 		return ""
 	}

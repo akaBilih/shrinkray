@@ -19,6 +19,9 @@ const (
 
 	lossyAudio    = 450_000   // bits per second per track
 	losslessAudio = 3_000_000 // TrueHD, DTS, FLAC, PCM
+
+	// An efficient source must exceed the target by this much to be redone.
+	worthwhileMargin = 1.5
 )
 
 func audioRate(codec string) float64 {
@@ -29,28 +32,19 @@ func audioRate(codec string) float64 {
 	return lossyAudio
 }
 
-// Output returns the expected size in bytes of the transcoded file, or 0 when
-// there is not enough information. excluded lists stream indexes left out.
-func Output(probe *ffmpeg.ProbeResult, preset *ffmpeg.Preset, excluded []int) int64 {
-	seconds := probe.Duration.Seconds()
-	if probe.Width <= 0 || probe.Height <= 0 || seconds <= 0 || probe.Size <= 0 {
-		return 0
-	}
-	total := float64(probe.Size) * 8 / seconds
-
-	var audioIn, audioOut float64
+// videoRate is what the source's video stream uses, in bits per second.
+func videoRate(probe *ffmpeg.ProbeResult) (video, audio float64) {
+	total := float64(probe.Size) * 8 / probe.Duration.Seconds()
 	for _, s := range probe.Streams {
-		if s.Type != "audio" {
-			continue
-		}
-		rate := audioRate(s.Codec)
-		audioIn += rate
-		if !slices.Contains(excluded, s.Index) {
-			audioOut += rate
+		if s.Type == "audio" {
+			audio += audioRate(s.Codec)
 		}
 	}
-	videoIn := max(total-audioIn, total*0.5)
+	return max(total-audio, total*0.5), audio
+}
 
+// targetVideoRate is what the preset typically produces for this picture.
+func targetVideoRate(probe *ffmpeg.ProbeResult, preset *ffmpeg.Preset) float64 {
 	pixels := float64(probe.Width) * float64(probe.Height)
 	if preset.MaxHeight > 0 {
 		scale := min(float64(ffmpeg.MaxWidth(preset.MaxHeight))/float64(probe.Width),
@@ -76,6 +70,38 @@ func Output(probe *ffmpeg.ProbeResult, preset *ffmpeg.Preset, excluded []int) in
 	if fps <= 0 {
 		fps = 24
 	}
+	return pixels * fps * bpp
+}
+
+// Worthwhile reports whether re-encoding a picture that needs no scaling can be
+// expected to save space. Older codecs always can; HEVC and AV1 only when their
+// bitrate is well above what the preset would use.
+func Worthwhile(probe *ffmpeg.ProbeResult, preset *ffmpeg.Preset) bool {
+	if !probe.IsHEVC && !probe.IsAV1 {
+		return true
+	}
+	if probe.Width <= 0 || probe.Height <= 0 || probe.Duration <= 0 || probe.Size <= 0 {
+		return false
+	}
+	video, _ := videoRate(probe)
+	return video > targetVideoRate(probe, preset)*worthwhileMargin
+}
+
+// Output returns the expected size in bytes of the transcoded file, or 0 when
+// there is not enough information. excluded lists stream indexes left out.
+func Output(probe *ffmpeg.ProbeResult, preset *ffmpeg.Preset, excluded []int) int64 {
+	seconds := probe.Duration.Seconds()
+	if probe.Width <= 0 || probe.Height <= 0 || seconds <= 0 || probe.Size <= 0 {
+		return 0
+	}
+	videoIn, audioIn := videoRate(probe)
+	audioOut := audioIn
+	for _, s := range probe.Streams {
+		if s.Type == "audio" && slices.Contains(excluded, s.Index) {
+			audioOut -= audioRate(s.Codec)
+		}
+	}
+	target := targetVideoRate(probe, preset)
 
 	// An encoder rarely does better than this share of the source's video.
 	share := 0.65
@@ -87,7 +113,7 @@ func Output(probe *ffmpeg.ProbeResult, preset *ffmpeg.Preset, excluded []int) in
 	case preset.Codec == ffmpeg.CodecAV1:
 		share = 0.5
 	}
-	videoOut := min(pixels*fps*bpp, videoIn*share)
+	videoOut := min(target, videoIn*share)
 
 	return int64((videoOut + audioOut) * seconds / 8)
 }
