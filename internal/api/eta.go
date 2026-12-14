@@ -15,30 +15,75 @@ import (
 const etaBudget = 5 * time.Second
 
 type queueETA struct {
-	Seconds int `json:"seconds"` // until the queue is empty
+	Seconds int `json:"seconds"` // until the queue is empty, pauses included
 	Jobs    int `json:"jobs"`    // running and waiting
 	// Unknown is how many of them could not be timed. When it equals Jobs
 	// there is no prediction yet.
-	Unknown int `json:"unknown"`
+	Unknown  int        `json:"unknown"`
+	FinishAt *time.Time `json:"finish_at,omitempty"`
+	// ResumesAt is when processing starts again, if the schedule is holding
+	// every job back right now.
+	ResumesAt *time.Time `json:"resumes_at,omitempty"`
+	// Never is set when the schedule window is empty, so nothing will start.
+	Never bool `json:"never,omitempty"`
+}
+
+// window is the daily schedule. Jobs only start inside it, but one already
+// running is left to finish.
+type window struct {
+	enabled    bool
+	start, end int // hours
+}
+
+// opens returns the first moment from t on at which a job may start, and false
+// if there is none. It follows the same rule as the workers.
+func (w window) opens(t time.Time) (time.Time, bool) {
+	if !w.enabled {
+		return t, true
+	}
+	hour := t.Hour()
+	if w.start > w.end && (hour >= w.start || hour < w.end) || hour >= w.start && hour < w.end {
+		return t, true
+	}
+	if w.start == w.end {
+		return t, false
+	}
+	// Built from the date, so clock changes do not move the hour.
+	next := time.Date(t.Year(), t.Month(), t.Day(), w.start, 0, 0, 0, t.Location())
+	if !next.After(t) {
+		next = time.Date(t.Year(), t.Month(), t.Day()+1, w.start, 0, 0, 0, t.Location())
+	}
+	return next, true
 }
 
 // finishTime spreads the waiting jobs, in order, over the workers. busy holds
-// the time each running job still needs.
-func finishTime(busy, waiting []float64, workers int) float64 {
-	load := slices.Clone(busy)
-	for len(load) < max(workers, 1) {
-		load = append(load, 0)
+// the seconds each running job still needs. It returns false if the schedule
+// never lets the waiting ones start.
+func finishTime(now time.Time, busy, waiting []float64, workers int, schedule window) (time.Time, bool) {
+	after := func(t time.Time, seconds float64) time.Time {
+		return t.Add(time.Duration(seconds * float64(time.Second)))
 	}
-	for _, t := range waiting {
+	var free []time.Time // when each worker can take another job
+	for _, seconds := range busy {
+		free = append(free, after(now, seconds))
+	}
+	for len(free) < max(workers, 1) {
+		free = append(free, now)
+	}
+	for _, seconds := range waiting {
 		next := 0
-		for i := range load {
-			if load[i] < load[next] {
+		for i := range free {
+			if free[i].Before(free[next]) {
 				next = i
 			}
 		}
-		load[next] += t
+		start, ok := schedule.opens(free[next])
+		if !ok {
+			return now, false
+		}
+		free[next] = after(start, seconds)
 	}
-	return slices.Max(load)
+	return slices.MaxFunc(free, time.Time.Compare), true
 }
 
 // QueueETA handles GET /api/queue/eta.
@@ -124,7 +169,17 @@ func (h *Handler) QueueETA(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(busy)+len(waiting) > 0 {
-		result.Seconds = int(finishTime(busy, waiting, h.cfg.Workers))
+		now := time.Now()
+		schedule := window{h.cfg.ScheduleEnabled, h.cfg.ScheduleStartHour, h.cfg.ScheduleEndHour}
+		if opens, ok := schedule.opens(now); ok && len(busy) == 0 && opens.After(now) {
+			result.ResumesAt = &opens
+		}
+		if finish, ok := finishTime(now, busy, waiting, h.cfg.Workers, schedule); ok {
+			result.Seconds = int(finish.Sub(now).Seconds())
+			result.FinishAt = &finish
+		} else {
+			result.Never = true
+		}
 	}
 	writeJSON(w, http.StatusOK, result)
 }
