@@ -57,6 +57,8 @@ func NewRouter(h *Handler, staticFS embed.FS, debugMode bool, authMiddleware *au
 	mux.Handle("POST /api/jobs/{id}/reorder", wrap(http.HandlerFunc(h.ReorderJob)))
 	mux.Handle("POST /api/jobs/{id}/move", wrap(http.HandlerFunc(h.MoveJob)))
 	mux.Handle("POST /api/processed/clear", wrap(http.HandlerFunc(h.ClearProcessedHistory)))
+	mux.Handle("GET /api/processed", wrap(http.HandlerFunc(h.ProcessedCounts)))
+	mux.Handle("POST /api/processed/unmark-all", wrap(http.HandlerFunc(h.ClearMarked)))
 	mux.Handle("POST /api/processed/mark", wrap(http.HandlerFunc(h.MarkProcessed)))
 
 	mux.Handle("GET /api/config", wrap(http.HandlerFunc(h.GetConfig)))
@@ -65,6 +67,7 @@ func NewRouter(h *Handler, staticFS embed.FS, debugMode bool, authMiddleware *au
 	mux.Handle("GET /api/stats", wrap(http.HandlerFunc(h.Stats)))
 	mux.Handle("GET /api/summary", wrap(http.HandlerFunc(h.Summary)))
 	mux.Handle("GET /api/logs", wrap(http.HandlerFunc(h.ServerLog)))
+	mux.Handle("GET /api/resources", wrap(http.HandlerFunc(h.Resources)))
 	mux.Handle("GET /api/jobs/{id}/log", wrap(http.HandlerFunc(h.JobLog)))
 	mux.Handle("POST /api/cache/clear", wrap(http.HandlerFunc(h.ClearCache)))
 	mux.Handle("POST /api/pushover/test", wrap(http.HandlerFunc(h.TestPushover)))
@@ -175,6 +178,8 @@ func NewRouterWithoutStatic(h *Handler, authMiddleware *auth.Middleware) *http.S
 	mux.Handle("POST /api/jobs/{id}/reorder", wrap(http.HandlerFunc(h.ReorderJob)))
 	mux.Handle("POST /api/jobs/{id}/move", wrap(http.HandlerFunc(h.MoveJob)))
 	mux.Handle("POST /api/processed/clear", wrap(http.HandlerFunc(h.ClearProcessedHistory)))
+	mux.Handle("GET /api/processed", wrap(http.HandlerFunc(h.ProcessedCounts)))
+	mux.Handle("POST /api/processed/unmark-all", wrap(http.HandlerFunc(h.ClearMarked)))
 	mux.Handle("POST /api/processed/mark", wrap(http.HandlerFunc(h.MarkProcessed)))
 
 	mux.Handle("GET /api/config", wrap(http.HandlerFunc(h.GetConfig)))
@@ -183,6 +188,7 @@ func NewRouterWithoutStatic(h *Handler, authMiddleware *auth.Middleware) *http.S
 	mux.Handle("GET /api/stats", wrap(http.HandlerFunc(h.Stats)))
 	mux.Handle("GET /api/summary", wrap(http.HandlerFunc(h.Summary)))
 	mux.Handle("GET /api/logs", wrap(http.HandlerFunc(h.ServerLog)))
+	mux.Handle("GET /api/resources", wrap(http.HandlerFunc(h.Resources)))
 	mux.Handle("GET /api/jobs/{id}/log", wrap(http.HandlerFunc(h.JobLog)))
 	mux.Handle("POST /api/cache/clear", wrap(http.HandlerFunc(h.ClearCache)))
 	mux.Handle("POST /api/pushover/test", wrap(http.HandlerFunc(h.TestPushover)))
