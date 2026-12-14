@@ -3455,6 +3455,22 @@
     </div>
 
     <script>
+        // An expired session makes every API call fail with 401 while the page
+        // still looks alive, so go to the login page instead.
+        (() => {
+            const request = window.fetch.bind(window);
+            let leaving = false;
+            window.fetch = async (input, init) => {
+                const response = await request(input, init);
+                const url = typeof input === 'string' ? input : input.url;
+                if (response.status === 401 && url.startsWith('/api/') && !leaving) {
+                    leaving = true;
+                    window.location.assign('/auth/login');
+                }
+                return response;
+            };
+        })();
+
         // Theme handling
         function getSystemTheme() {
             return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
