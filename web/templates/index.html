@@ -3536,6 +3536,8 @@
                 const url = typeof input === 'string' ? input : input.url;
                 if (response.status === 401 && url.startsWith('/api/') && !leaving) {
                     leaving = true;
+                    // Signing in lands on the front page; remember where we were.
+                    sessionStorage.setItem('returnTo', window.location.search);
                     window.location.assign('/auth/login');
                 }
                 return response;
@@ -7568,6 +7570,12 @@
         // Initialize
         loadLocalPreferences();
         bindPreferenceHandlers();
+        // Back from signing in again: return to the folder that was open.
+        const returnTo = sessionStorage.getItem('returnTo');
+        sessionStorage.removeItem('returnTo');
+        if (returnTo && returnTo.startsWith('?') && !window.location.search) {
+            history.replaceState(null, '', window.location.pathname + returnTo);
+        }
         const initialPath = getPathFromLocation();
         history.replaceState({ path: initialPath }, '', window.location.href);
         browse(initialPath, false, { updateHistory: false });

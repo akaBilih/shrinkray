@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-14
+
+### Changed
+- An OIDC session lasts 24 hours, like a password one, instead of expiring with
+  the provider's ID token. Access removed at the provider takes up to 24 hours
+  to reach an open session
+
+### Fixed
+- The page no longer reloads every few minutes, and after signing in again it
+  returns to the folder that was open
+
 ## [1.6.0] - 2026-12-14
 
 ### Added
