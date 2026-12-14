@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-14
+
+### Added
+- Resource bar: CPU, memory, GPU, media and temp disk space and running jobs,
+  each against what is available. Intel GPU usage counts only Shrinkray's encodes
+
 ## [1.4.1] - 2026-12-14
 
 ### Changed

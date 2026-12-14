@@ -1906,6 +1906,36 @@
             color: #fff;
         }
 
+        .resources {
+            display: flex;
+            flex-shrink: 0;
+            gap: 20px;
+            overflow-x: auto;
+            padding: 8px 24px;
+            border-bottom: 1px solid var(--border);
+            background: var(--bg-secondary);
+            font-size: 0.75rem;
+            white-space: nowrap;
+        }
+
+        .resources[hidden] { display: none; }
+
+        .resource {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            min-width: 110px;
+        }
+
+        .resource-label {
+            color: var(--text-secondary);
+        }
+
+        .resource meter {
+            width: 100%;
+            height: 6px;
+        }
+
         /* Loading State */
         .loading {
             display: flex;
@@ -2813,6 +2843,8 @@
                 </button>
             </div>
         </header>
+
+        <section class="resources" id="resources" aria-label="System resources" hidden></section>
 
         <section class="glance" id="glance" aria-label="Overview" hidden></section>
 
@@ -4958,6 +4990,70 @@
             logTimer = setInterval(load, 2000);
             view.focus();
         }
+
+        // What the machine has against what is in use.
+        async function loadResources() {
+            const bar = document.getElementById('resources');
+            if (document.hidden) return;
+            let data;
+            try {
+                const resp = await fetch('/api/resources');
+                if (!resp.ok) return;
+                data = await resp.json();
+            } catch {
+                return;
+            }
+            if (!data || typeof data.cores !== 'number') return;
+
+            const item = (name, text, used, total, title) => {
+                const el = document.createElement('div');
+                el.className = 'resource';
+                el.title = title || text;
+                const label = document.createElement('span');
+                label.className = 'resource-label';
+                label.textContent = `${name}: ${text}`;
+                el.appendChild(label);
+                if (total > 0) {
+                    const meter = document.createElement('meter');
+                    meter.max = total;
+                    meter.high = total * 0.9;
+                    meter.optimum = 0;
+                    meter.value = used;
+                    meter.setAttribute('aria-label', `${name} in use`);
+                    el.appendChild(meter);
+                }
+                return el;
+            };
+            const percent = v => `${Math.round(v)}%`;
+            const items = [];
+            const cpu = data.cpu_percent;
+            items.push(item('CPU', cpu === undefined ? `${data.cores} cores` : `${percent(cpu)} of ${data.cores} cores`, cpu, cpu === undefined ? 0 : 100));
+            if (data.memory) {
+                items.push(item('RAM', `${formatBytes(data.memory.used)} of ${formatBytes(data.memory.total)}`, data.memory.used, data.memory.total));
+            }
+            const gpu = data.gpu || {};
+            if (!gpu.vendor) {
+                items.push(item('GPU', 'not available', 0, 0, 'No graphics device was passed to Shrinkray'));
+            } else if (gpu.busy_percent === undefined) {
+                items.push(item(`GPU ${gpu.vendor}`, 'available', 0, 0, 'Usage shows while encoding, where the driver reports it'));
+            } else {
+                items.push(item(`GPU ${gpu.vendor}`, percent(gpu.busy_percent), gpu.busy_percent, 100,
+                    gpu.scope === 'shrinkray' ? "Busiest engine, counting Shrinkray's encodes only" : 'Whole device'));
+            }
+            if (gpu.memory) {
+                items.push(item('VRAM', `${formatBytes(gpu.memory.used)} of ${formatBytes(gpu.memory.total)}`, gpu.memory.used, gpu.memory.total));
+            }
+            for (const [name, disk] of [['Media disk', data.media], ['Temp disk', data.temp]]) {
+                if (disk) {
+                    items.push(item(name, `${formatBytes(disk.total - disk.used)} free of ${formatBytes(disk.total)}`, disk.used, disk.total));
+                }
+            }
+            items.push(item('Jobs', `${data.running} of ${data.workers} running`, data.running, data.workers));
+            bar.replaceChildren(...items);
+            bar.hidden = false;
+        }
+        loadResources();
+        setInterval(loadResources, 3000);
 
         function closeLog() {
             clearInterval(logTimer);

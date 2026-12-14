@@ -17,6 +17,7 @@ import (
 	"github.com/gwlsn/shrinkray/internal/config"
 	"github.com/gwlsn/shrinkray/internal/ffmpeg"
 	"github.com/gwlsn/shrinkray/internal/jobs"
+	"github.com/gwlsn/shrinkray/internal/monitor"
 	"github.com/gwlsn/shrinkray/internal/ntfy"
 	"github.com/gwlsn/shrinkray/internal/pushover"
 )
@@ -32,6 +33,7 @@ type Handler struct {
 	ntfy       *ntfy.Client
 	reported   map[string]bool // finished jobs already notified, guarded by notifyMu
 	notifyMu   sync.Mutex      // Protects notification sending to prevent duplicates
+	resources  monitor.Reader
 }
 
 // NewHandler creates a new API handler
@@ -825,6 +827,15 @@ func (h *Handler) UpdateConfig(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) Stats(w http.ResponseWriter, r *http.Request) {
 	stats := h.queue.Stats()
 	writeJSON(w, http.StatusOK, stats)
+}
+
+// Resources handles GET /api/resources
+func (h *Handler) Resources(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, struct {
+		monitor.Snapshot
+		Running int `json:"running"`
+		Workers int `json:"workers"`
+	}{h.resources.Read(h.cfg.MediaPath, h.cfg.TempPath), h.queue.Stats().Running, h.cfg.Workers})
 }
 
 // ClearCache handles POST /api/cache/clear
