@@ -614,9 +614,29 @@
             background: #1E40AF;
         }
 
+        /* The whole column around a tick toggles it */
+        .file-check {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            align-self: stretch;
+            flex-shrink: 0;
+            width: 48px;
+            min-height: 44px;
+            margin: -12px -8px -12px -16px;
+        }
+
+        label.file-check {
+            cursor: pointer;
+        }
+
+        label.file-check:hover {
+            background: var(--accent-light);
+        }
+
         .file-checkbox {
-            width: 18px;
-            height: 18px;
+            width: 22px;
+            height: 22px;
             cursor: pointer;
             accent-color: var(--accent);
             flex-shrink: 0;
@@ -1846,6 +1866,16 @@
             font-weight: 600;
             background: var(--bg-tertiary);
             border-bottom: 1px solid var(--border);
+            cursor: pointer;
+            user-select: none;
+        }
+
+        .queued-toggle {
+            margin-left: auto;
+        }
+
+        .queue-panel-content .queue-list[hidden] {
+            display: none;
         }
 
         .queued-count {
@@ -1920,15 +1950,38 @@
 
         .resources[hidden] { display: none; }
 
+        /* Fixed widths, so changing numbers do not move their neighbours */
         .resource {
             display: flex;
             flex-direction: column;
             gap: 4px;
-            min-width: 110px;
+            flex: 1 0 200px;
+            max-width: 280px;
+            font-variant-numeric: tabular-nums;
         }
 
         .resource-label {
             color: var(--text-secondary);
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .actions-bar {
+            flex-wrap: wrap;
+        }
+
+        .actions-bar .btn,
+        #selection-summary {
+            white-space: nowrap;
+        }
+
+        .selection-clear {
+            background: none;
+            border: 0;
+            padding: 4px 6px;
+            color: var(--accent);
+            cursor: pointer;
+            font: inherit;
         }
 
         .resource meter {
@@ -2977,9 +3030,12 @@
                     </div>
                     <div class="panel-body queue-panel-content" id="queue-panel-content">
                         <!-- Queue List -->
-                        <div class="queued-title">
+                        <div class="queued-title" role="button" tabindex="0" aria-expanded="true" aria-controls="queue-list" onclick="toggleQueuedSection()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleQueuedSection()}">
                             <span>Queued</span>
                             <span class="queued-count" id="queued-count">0</span>
+                            <svg class="completed-toggle expanded queued-toggle" id="queued-toggle" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <polyline points="6 9 12 15 18 9"></polyline>
+                            </svg>
                         </div>
                         <div class="queue-list" id="queue-list">
                             <div class="queue-empty">
@@ -4481,7 +4537,23 @@
             return entries;
         }
 
+        // What is known about every listed entry, so a selection made in another
+        // folder can still be described when it is acted on.
+        const knownEntries = new Map();
+
+        function parentPath(path) {
+            return path.slice(0, path.lastIndexOf('/'));
+        }
+
+        function selectedElsewhere() {
+            const here = (currentPath || '').replace(/\/+$/, '');
+            return Array.from(selectedPaths).filter(path => parentPath(path) !== here).length;
+        }
+
         function renderFileList() {
+            for (const entry of fileListEntries || []) {
+                knownEntries.set(entry.path, entry);
+            }
             const list = document.getElementById('file-list');
             const header = document.getElementById('file-list-header');
             const selectAllCheckbox = document.getElementById('select-all-checkbox');
@@ -4575,7 +4647,7 @@
                 const statusTag = statusTags.join('');
                 const isSelected = selectedPaths.has(entry.path);
                 return `<li class="file-item${isSelected ? ' selected' : ''}" data-path="${escapeHtml(entry.path)}" data-is-dir="${entry.is_dir}" onclick="handleFileClick(this, event)">
-                    ${isSelectable ? `<input type="checkbox" class="file-checkbox" onclick="handleCheckbox(this, event)" data-path="${escapeHtml(entry.path)}"${isSelected ? ' checked' : ''}>` : '<div style="width: 18px"></div>'}
+                    ${isSelectable ? `<label class="file-check" onclick="event.stopPropagation()"><input type="checkbox" class="file-checkbox" onclick="handleCheckbox(this, event)" data-path="${escapeHtml(entry.path)}" aria-label="Select ${escapeHtml(entry.name)}"${isSelected ? ' checked' : ''}></label>` : '<div class="file-check"></div>'}
                     <div class="file-icon ${iconClass}">${icon}</div>
                     <div class="file-info">
                         <div class="file-name">${escapeHtml(entry.name)}</div>
@@ -4647,9 +4719,6 @@
                 const data = await resp.json();
 
                 currentPath = data.path;
-                if (!preserveSelections) {
-                    selectedPaths.clear();
-                }
                 updateButtons();
 
                 if (updateHistory) {
@@ -4753,7 +4822,15 @@
 
             const summary = document.getElementById('selection-summary');
             if (hasSelection) {
-                summary.textContent = `${selectedPaths.size} file${selectedPaths.size > 1 ? 's' : ''} selected`;
+                const elsewhere = selectedElsewhere();
+                const clear = document.createElement('button');
+                clear.type = 'button';
+                clear.className = 'selection-clear';
+                clear.textContent = 'Clear';
+                clear.onclick = clearSelections;
+                summary.replaceChildren(
+                    `${selectedPaths.size} selected${elsewhere ? ` (${elsewhere} in other folders)` : ''} `,
+                    clear);
             } else {
                 summary.textContent = '';
             }
@@ -4825,9 +4902,11 @@
             const parts = [];
             if (files) parts.push(`${files} file${files > 1 ? 's' : ''}`);
             if (folders) parts.push(`${folders} folder${folders > 1 ? 's' : ''}`);
+            const elsewhere = selectedElsewhere();
+            if (elsewhere) parts.push(`(${elsewhere} selected in other folders)`);
             return confirmModalChoice(
                 'Delete originals?',
-                `You are about to transcode ${parts.join(' and ')}. Each original is permanently deleted once its transcode succeeds. To keep them, cancel and change "Original files" in Settings.`,
+                `You are about to transcode ${parts.join(' and ').replace(' and (', ' (')}. Each original is permanently deleted once its transcode succeeds. To keep them, cancel and change "Original files" in Settings.`,
                 { actionText: 'Transcode and delete' }
             );
         }
@@ -4838,7 +4917,7 @@
             try {
                 const preset = document.getElementById('preset-select').value;
                 const includeSubfolders = document.getElementById('include-subfolders').checked;
-                const entryMap = new Map((fileListEntries || []).map(entry => [entry.path, entry]));
+                const entryMap = knownEntries;
                 const selectedPathList = Array.from(selectedPaths);
                 const selectedEntries = selectedPathList.map(path => entryMap.get(path)).filter(Boolean);
                 const processedPaths = new Set(selectedEntries.filter(isEntryFullyProcessed).map(entry => entry.path));
@@ -5214,7 +5293,7 @@
         async function markSelectedProcessed() {
             if (selectedPaths.size === 0) return;
             const includeSubfolders = document.getElementById('include-subfolders').checked;
-            const entryMap = new Map((fileListEntries || []).map(entry => [entry.path, entry]));
+            const entryMap = knownEntries;
             const selectedPathList = Array.from(selectedPaths);
             const selectedEntries = selectedPathList.map(path => entryMap.get(path)).filter(Boolean);
             const markedPaths = new Set(selectedEntries.filter(isEntryMarked).map(entry => entry.path));
@@ -6053,6 +6132,20 @@
             const toggleButton = panel.querySelector('.panel-toggle');
             if (toggleButton) {
                 toggleButton.setAttribute('aria-expanded', String(!panel.classList.contains('collapsed')));
+            }
+        }
+
+        function toggleQueuedSection() {
+            const header = document.querySelector('.queued-title');
+            const list = document.getElementById('queue-list');
+            list.hidden = !list.hidden;
+            document.getElementById('queued-toggle').classList.toggle('expanded', !list.hidden);
+            header.setAttribute('aria-expanded', String(!list.hidden));
+            // The virtual list cannot measure itself while hidden.
+            // An empty queue keeps its message: re-rendering would erase it.
+            if (!list.hidden && !list.querySelector('.queue-empty') && virtualScrollEnabled && scrollContainer) {
+                updateVisibleRange();
+                renderVirtualJobs();
             }
         }
 

@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.5.2] - 2026-12-14
+
+### Changed
+- Larger click area for the selection ticks
+- The selection is kept while moving between folders, with a count of what is
+  selected elsewhere and a Clear link
+- The Queued section folds like the others
+
+### Fixed
+- The resource bar no longer shifts as its numbers change
+- Selecting a folder and a file inside it queues the file once
+- Lowering "Concurrent jobs" no longer cancels running jobs: the extra ones
+  finish first
+
 ## [1.5.1] - 2026-12-14
 
 ### Fixed
