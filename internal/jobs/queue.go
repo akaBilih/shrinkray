@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"sync"
@@ -20,6 +21,7 @@ type Queue struct {
 	order          []string             // Job IDs in order of creation
 	filePath       string               // Path to persistence file
 	processedPaths map[string]time.Time // All successfully processed input paths
+	markedPaths    map[string]time.Time // Paths the user marked as processed by hand
 	totalSaved     int64                // Total bytes saved across completed job history
 
 	// Subscribers for job events
@@ -42,6 +44,7 @@ func NewQueue(filePath string) (*Queue, error) {
 		order:          make([]string, 0),
 		filePath:       filePath,
 		processedPaths: make(map[string]time.Time),
+		markedPaths:    make(map[string]time.Time),
 		subscribers:    make(map[chan JobEvent]struct{}),
 		fallbackTimes:  make([]time.Time, 0),
 	}
@@ -69,7 +72,8 @@ func (q *Queue) Retained() *RetentionLedger { return q.retained }
 type persistenceData struct {
 	Jobs           []*Job               `json:"jobs"`
 	Order          []string             `json:"order"`
-	ProcessedPaths map[string]time.Time `json:"processed_paths,omitempty"`
+	ProcessedPaths map[string]time.Time `json:"processed_paths"` // no omitempty: {} means cleared
+	MarkedPaths    map[string]time.Time `json:"marked_paths,omitempty"`
 	TotalSaved     *int64               `json:"total_saved,omitempty"`
 }
 
@@ -94,6 +98,9 @@ func (q *Queue) load() error {
 		q.jobs[job.ID] = job
 	}
 	q.order = pd.Order
+	if pd.MarkedPaths != nil {
+		q.markedPaths = pd.MarkedPaths
+	}
 	if pd.ProcessedPaths != nil {
 		q.processedPaths = pd.ProcessedPaths
 	} else {
@@ -147,15 +154,13 @@ func (q *Queue) save() error {
 	orderCopy := make([]string, len(q.order))
 	copy(orderCopy, q.order)
 
-	processedCopy := make(map[string]time.Time, len(q.processedPaths))
-	for k, v := range q.processedPaths {
-		processedCopy[k] = v
-	}
+	processedCopy := maps.Clone(q.processedPaths)
 
 	pd := persistenceData{
 		Jobs:           jobs,
 		Order:          orderCopy,
 		ProcessedPaths: processedCopy,
+		MarkedPaths:    maps.Clone(q.markedPaths),
 		TotalSaved:     &totalSaved,
 	}
 
@@ -237,15 +242,13 @@ func (q *Queue) saveSnapshot() error {
 	orderCopy := make([]string, len(q.order))
 	copy(orderCopy, q.order)
 
-	processedCopy := make(map[string]time.Time, len(q.processedPaths))
-	for k, v := range q.processedPaths {
-		processedCopy[k] = v
-	}
+	processedCopy := maps.Clone(q.processedPaths)
 
 	pd := persistenceData{
 		Jobs:           jobs,
 		Order:          orderCopy,
 		ProcessedPaths: processedCopy,
+		MarkedPaths:    maps.Clone(q.markedPaths),
 		TotalSaved:     &totalSaved,
 	}
 
@@ -746,22 +749,27 @@ func (q *Queue) CompleteJob(id string, outputPath string, outputSize int64) erro
 	return nil
 }
 
-// ProcessedPaths returns a copy of processed input paths.
+// ProcessedPaths returns the files that count as processed: converted ones and
+// those marked by hand. Entries for files that no longer exist are dropped.
 func (q *Queue) ProcessedPaths() map[string]struct{} {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 
-	paths := make(map[string]struct{}, len(q.processedPaths))
+	paths := make(map[string]struct{}, len(q.processedPaths)+len(q.markedPaths))
 	removed := 0
-	for path := range q.processedPaths {
-		if _, err := os.Stat(path); err != nil {
-			if os.IsNotExist(err) {
-				delete(q.processedPaths, path)
-				removed++
+	for _, set := range []map[string]time.Time{q.processedPaths, q.markedPaths} {
+		for path := range set {
+			if _, err := os.Stat(path); err != nil {
+				// A missing folder usually means an unmounted drive, so
+				// keep the entry until the file is really gone.
+				if _, dirErr := os.Stat(filepath.Dir(path)); os.IsNotExist(err) && dirErr == nil {
+					delete(set, path)
+					removed++
+				}
+				continue
 			}
-			continue
+			paths[path] = struct{}{}
 		}
-		paths[path] = struct{}{}
 	}
 	if removed > 0 {
 		if err := q.save(); err != nil {
@@ -769,6 +777,13 @@ func (q *Queue) ProcessedPaths() map[string]struct{} {
 		}
 	}
 	return paths
+}
+
+// ProcessedCounts returns how many converted and hand marked paths are recorded.
+func (q *Queue) ProcessedCounts() (history, marked int) {
+	q.mu.RLock()
+	defer q.mu.RUnlock()
+	return len(q.processedPaths), len(q.markedPaths)
 }
 
 // PendingPaths returns a copy of input paths for pending jobs.
@@ -826,10 +841,10 @@ func (q *Queue) MarkProcessedPaths(paths []string) int {
 		if err != nil {
 			absPath = path
 		}
-		if _, ok := q.processedPaths[absPath]; !ok {
+		if _, ok := q.markedPaths[absPath]; !ok {
 			added++
 		}
-		q.processedPaths[absPath] = now
+		q.markedPaths[absPath] = now
 	}
 
 	if err := q.save(); err != nil {
@@ -839,13 +854,26 @@ func (q *Queue) MarkProcessedPaths(paths []string) int {
 	return added
 }
 
-// ClearProcessedHistory removes all recorded processed paths.
+// ClearProcessedHistory forgets which files were converted. Manual marks stay.
 func (q *Queue) ClearProcessedHistory() int {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 
 	count := len(q.processedPaths)
 	q.processedPaths = make(map[string]time.Time)
+	if err := q.save(); err != nil {
+		log.Printf("[queue] Warning: failed to persist queue: %v", err)
+	}
+	return count
+}
+
+// ClearMarkedPaths removes every manual mark.
+func (q *Queue) ClearMarkedPaths() int {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	count := len(q.markedPaths)
+	q.markedPaths = make(map[string]time.Time)
 	if err := q.save(); err != nil {
 		log.Printf("[queue] Warning: failed to persist queue: %v", err)
 	}

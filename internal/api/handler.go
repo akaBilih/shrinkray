@@ -605,6 +605,21 @@ func (h *Handler) ClearQueue(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// ProcessedCounts handles GET /api/processed
+func (h *Handler) ProcessedCounts(w http.ResponseWriter, r *http.Request) {
+	history, marked := h.queue.ProcessedCounts()
+	writeJSON(w, http.StatusOK, map[string]int{"history": history, "marked": marked})
+}
+
+// ClearMarked handles POST /api/processed/unmark-all
+func (h *Handler) ClearMarked(w http.ResponseWriter, r *http.Request) {
+	count := h.queue.ClearMarkedPaths()
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"cleared": count,
+		"message": fmt.Sprintf("Removed %d manual marks", count),
+	})
+}
+
 // ClearProcessedHistory handles POST /api/processed/clear
 func (h *Handler) ClearProcessedHistory(w http.ResponseWriter, r *http.Request) {
 	count := h.queue.ClearProcessedHistory()

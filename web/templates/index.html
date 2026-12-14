@@ -3335,10 +3335,19 @@
                     <div class="setting-item">
                         <div class="setting-info">
                             <div class="setting-name">Clear history</div>
-                            <div class="setting-desc">Reset processed video badges</div>
+                            <div class="setting-desc">Forget which files were converted. Manual marks stay</div>
                         </div>
                         <div class="setting-control">
                             <button class="btn btn-secondary btn-sm" onclick="clearProcessedHistory()">Clear</button>
+                        </div>
+                    </div>
+                    <div class="setting-item">
+                        <div class="setting-info">
+                            <div class="setting-name">Manual marks</div>
+                            <div class="setting-desc">Remove every "Mark Processed" mark</div>
+                        </div>
+                        <div class="setting-control">
+                            <button class="btn btn-secondary btn-sm" onclick="clearMarks()">Remove</button>
                         </div>
                     </div>
                     <div class="setting-item">
@@ -7167,30 +7176,37 @@
             await updateSetting('allow_software_fallback', enabled);
         }
 
-        async function clearProcessedHistory() {
+        // Both actions make files selectable for transcoding again, so say how many.
+        async function forgetProcessed(endpoint, kind, question) {
             const statusEl = document.getElementById('settings-status');
-            const confirmed = window.confirm('Clear processed history? This will reset processed badges and counts.');
-            if (!confirmed) {
-                return;
-            }
-
             try {
-                const resp = await fetch('/api/processed/clear', { method: 'POST' });
-                const data = await resp.json();
+                const counts = await (await fetch('/api/processed')).json();
+                if (!window.confirm(question(counts[kind]))) return;
 
+                const resp = await fetch(endpoint, { method: 'POST' });
+                const data = await resp.json();
                 if (!resp.ok) {
-                    throw new Error(data.error || 'Failed to clear processed history');
+                    throw new Error(data.error || 'Request failed');
                 }
 
-                statusEl.textContent = data.message || 'Processed history cleared';
+                statusEl.textContent = data.message;
                 statusEl.className = 'settings-status';
                 setTimeout(() => { statusEl.textContent = ''; }, 2000);
-
                 browse(currentPath, true, { updateHistory: false });
             } catch (err) {
                 statusEl.textContent = `Error: ${err.message}`;
                 statusEl.className = 'settings-status error';
             }
+        }
+
+        function clearProcessedHistory() {
+            return forgetProcessed('/api/processed/clear', 'history', count =>
+                `Forget ${count} converted files?\n\nSelecting their folders will queue them again, and a different preset would re-encode them and lose quality. Files you marked by hand stay marked.`);
+        }
+
+        function clearMarks() {
+            return forgetProcessed('/api/processed/unmark-all', 'marked', count =>
+                `Remove ${count} manual marks?\n\nThose files can be queued and transcoded again.`);
         }
 
         async function updateNotifySetting(checked) {

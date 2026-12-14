@@ -9,7 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [1.5.0] - 2026-12-14
 
+### Fixed
+- "Clear history" no longer removes "Mark Processed" marks, says how many files
+  become selectable again, and stays cleared after a restart. Marks made before
+  this version are stored with the history and are still cleared with it
+- Processed records survive while their folder is unavailable
+
 ### Added
+- A separate button removes manual marks
 - Resource bar: CPU, memory, GPU, media and temp disk space and running jobs,
   each against what is available. Intel GPU usage counts only Shrinkray's encodes
 

@@ -57,6 +57,8 @@ func NewRouter(h *Handler, staticFS embed.FS, debugMode bool, authMiddleware *au
 	mux.Handle("POST /api/jobs/{id}/reorder", wrap(http.HandlerFunc(h.ReorderJob)))
 	mux.Handle("POST /api/jobs/{id}/move", wrap(http.HandlerFunc(h.MoveJob)))
 	mux.Handle("POST /api/processed/clear", wrap(http.HandlerFunc(h.ClearProcessedHistory)))
+	mux.Handle("GET /api/processed", wrap(http.HandlerFunc(h.ProcessedCounts)))
+	mux.Handle("POST /api/processed/unmark-all", wrap(http.HandlerFunc(h.ClearMarked)))
 	mux.Handle("POST /api/processed/mark", wrap(http.HandlerFunc(h.MarkProcessed)))
 
 	mux.Handle("GET /api/config", wrap(http.HandlerFunc(h.GetConfig)))
@@ -176,6 +178,8 @@ func NewRouterWithoutStatic(h *Handler, authMiddleware *auth.Middleware) *http.S
 	mux.Handle("POST /api/jobs/{id}/reorder", wrap(http.HandlerFunc(h.ReorderJob)))
 	mux.Handle("POST /api/jobs/{id}/move", wrap(http.HandlerFunc(h.MoveJob)))
 	mux.Handle("POST /api/processed/clear", wrap(http.HandlerFunc(h.ClearProcessedHistory)))
+	mux.Handle("GET /api/processed", wrap(http.HandlerFunc(h.ProcessedCounts)))
+	mux.Handle("POST /api/processed/unmark-all", wrap(http.HandlerFunc(h.ClearMarked)))
 	mux.Handle("POST /api/processed/mark", wrap(http.HandlerFunc(h.MarkProcessed)))
 
 	mux.Handle("GET /api/config", wrap(http.HandlerFunc(h.GetConfig)))
