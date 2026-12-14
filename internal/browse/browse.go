@@ -267,6 +267,11 @@ func (b *Browser) getProbeResult(ctx context.Context, path string) *ffmpeg.Probe
 	return result
 }
 
+// Probe returns the cached or freshly read metadata of a file, or nil.
+func (b *Browser) Probe(ctx context.Context, path string) *ffmpeg.ProbeResult {
+	return b.getProbeResult(ctx, path)
+}
+
 // GetVideoFilesOptions controls how directories are traversed when finding video files
 type GetVideoFilesOptions struct {
 	// Recursive controls whether to search subdirectories.

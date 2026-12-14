@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-14
+
+### Added
+- Estimated saving per file and folder with the selected preset, and ordering by
+  potential gain. Estimates learn from finished jobs
+- "Analyze" encodes three short samples to measure the saving of a file
+
 ## [1.5.2] - 2026-12-14
 
 ### Changed
