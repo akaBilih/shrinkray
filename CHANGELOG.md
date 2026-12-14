@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   potential gain. Estimates learn from finished jobs
 - "Analyze" encodes three short samples to measure the saving of a file
 
+### Fixed
+- Restarting Shrinkray or its container no longer cancels the running job: it
+  goes back to the queue and starts again
+
 ## [1.5.2] - 2026-12-14
 
 ### Changed

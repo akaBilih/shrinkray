@@ -1034,6 +1034,22 @@ func (q *Queue) ForceRetryJob(id string) error {
 	return nil
 }
 
+// Requeue puts a running job back to pending, to be started again.
+func (q *Queue) Requeue(id string) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	job, ok := q.jobs[id]
+	if !ok || job.Status != StatusRunning {
+		return
+	}
+	job.Status = StatusPending
+	job.Progress, job.Speed, job.ETA, job.TempPath = 0, 0, "", ""
+	if err := q.save(); err != nil {
+		log.Printf("[queue] Warning: failed to persist queue: %v", err)
+	}
+}
+
 // CancelJob cancels a job
 func (q *Queue) CancelJob(id string) error {
 	q.mu.Lock()

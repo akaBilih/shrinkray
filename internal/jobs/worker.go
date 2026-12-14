@@ -444,7 +444,7 @@ func (w *Worker) processJob(job *Job) {
 		if jobCtx.Err() == context.Canceled {
 			// Clean up temp file
 			os.Remove(tempPath)
-			w.queue.CancelJob(job.ID)
+			w.interrupted(job.ID)
 			return
 		}
 
@@ -508,7 +508,7 @@ func (w *Worker) processJob(job *Job) {
 	if err != nil {
 		os.Remove(tempPath)
 		if jobCtx.Err() == context.Canceled {
-			w.queue.CancelJob(job.ID)
+			w.interrupted(job.ID)
 			return
 		}
 		w.queue.FailJob(job.ID, fmt.Sprintf("output check failed, original kept: %v", err))
@@ -566,6 +566,16 @@ func (w *Worker) inspectTracks(ctx context.Context, path string, preset *ffmpeg.
 		}
 	}
 	return excluded, probe.AudioCodec != "", keptSubtitles, estimate.Output(probe, preset, excluded)
+}
+
+// interrupted settles a job whose context was cancelled: by the user, or by
+// Shrinkray shutting down, in which case it goes back to the queue.
+func (w *Worker) interrupted(id string) {
+	if w.ctx != nil && w.ctx.Err() != nil {
+		w.queue.Requeue(id)
+		return
+	}
+	w.queue.CancelJob(id)
 }
 
 // CancelCurrentJob cancels the job if it matches the given ID
